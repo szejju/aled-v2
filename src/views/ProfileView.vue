@@ -37,6 +37,8 @@ import EditNickModal from '@/components/profile/EditNickModal.vue'
 import EditDartcounterModal from '@/components/profile/EditDartcounterModal.vue'
 import VerificationModal from '@/components/profile/VerificationModal.vue'
 import MatchmakingModal from '@/components/profile/MatchmakingModal.vue'
+import ProfileDivisionZero from '@/components/profile/ProfileDivisionZero.vue'
+import { isPlayableDivision } from '@/utils/divisions'
 import MatchDecisionModal from '@/components/profile/MatchDecisionModal.vue'
 import MatchResultModal from '@/components/schedule/MatchResultModal.vue'
 import MatchDetailsModal from '@/components/schedule/MatchDetailsModal.vue'
@@ -292,6 +294,9 @@ const isWaitingRoom = computed(() => {
   return !div || div.toUpperCase().includes('POCZEKALNIA')
 })
 
+/** Główna Liga pokazuje mecze ligowe. Reszta dostaje kafelek Dywizji 0 w tym samym miejscu. */
+const inMainLeague = computed(() => isPlayableDivision(playerHeader.value.div))
+
 // ─── Cup state ─────────────────────────────────────────────────────────
 const cupLoading = ref(false)
 const cupMatches = ref<CupMatchEntry[]>([])
@@ -499,7 +504,7 @@ watch([playerId, seasonReady, currentSeason, authLoading], async ([id, ready, , 
   await fetchScheduleDates()
   if (ticket !== profileLoad) return
   const div = playerHeader.value.div
-  if (div && !div.toUpperCase().includes('POCZEKALNIA')) {
+  if (isPlayableDivision(div)) {
     fetchTable(div)
     fetchMatches(div, id)
   } else {
@@ -718,7 +723,7 @@ async function handleMatchmakingSubmit(data: {
     if (data.isCup) await fetchCupData(playerId.value)
     else {
       const div = playerHeader.value.div
-      if (div && !div.toUpperCase().includes('POCZEKALNIA')) await fetchMatches(div, playerId.value)
+      if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
     }
   } catch (e: any) {
     console.error('[ProfileView] proposeMatchDate:', e)
@@ -788,29 +793,30 @@ async function refreshAfterResult() {
     return
   }
   const div = playerHeader.value.div
-  if (div && !div.toUpperCase().includes('POCZEKALNIA')) await fetchMatches(div, playerId.value)
+  if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
 }
 
 async function handleDecision(data: {
   matchId: string
-  action: 'accept' | 'counter'
+  action: 'accept' | 'reject' | 'counter'
   isCup: boolean
   date?: string
   time?: string
   timestamp?: number
   isException?: boolean
   exceptionReason?: string
+  isDivisionZero?: boolean
 }) {
   decisionSubmitting.value = true
   try {
     const sent = await respondToMatchDate(data)
     decisionModal.value = false
     if (data.action === 'counter' && data.isException) exceptionSuccessOpen.value = true
-    else showToast(sent.message || (data.action === 'accept' ? 'Termin zaakceptowany.' : 'Kontrpropozycja wysłana.'), 'success')
+    else showToast(sent.message || (data.action === 'accept' ? 'Termin zaakceptowany.' : data.action === 'reject' ? 'Spotkanie odrzucone.' : 'Kontrpropozycja wysłana.'), 'success')
     if (data.isCup) await fetchCupData(playerId.value)
     else {
       const div = playerHeader.value.div
-      if (div && !div.toUpperCase().includes('POCZEKALNIA')) await fetchMatches(div, playerId.value)
+      if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
     }
   } catch (e: any) {
     console.error('[ProfileView] respondToMatchDate:', e)
@@ -899,9 +905,20 @@ async function handleDecision(data: {
     <!-- DOLNA SEKCJA: TERMINARZE                                            -->
     <!-- ================================================================ -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-4 border-t border-line/50">
+      <ProfileDivisionZero
+        v-if="!playerLoading && playerId && !inMainLeague"
+        :player-id="playerId"
+        :division="playerHeader.div"
+        :first-name="playerHeader.firstName"
+        :last-name="playerHeader.lastName"
+        :verify-avg="enrollmentData.verifyAvg"
+        :verify-cam="enrollmentData.verifyCam"
+        @joined="playerHeader.div = 'DYWIZJA 0'"
+      />
       <ProfileMatches
+        v-else
         :matches="leagueMatches"
-        :loading="scheduleLoading"
+        :loading="playerLoading || scheduleLoading"
         @propose="handleMatchPropose"
         @decide="handleMatchDecide"
         @result="(match) => openMatchResult('league', match.id)"

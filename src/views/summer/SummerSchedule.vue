@@ -5,7 +5,6 @@
  * więc ktoś spoza zapisów widzi pary, kolejkę i ustalony termin.
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { Sun } from 'lucide-vue-next'
 import { useRtdbValue } from '@/composables/useRtdbValue'
 import { useToast } from '@/composables/useToast'
 import { asRecord } from '@/utils/rtdb'
@@ -197,40 +196,36 @@ function openMatch(match: SummerFixture) {
 </script>
 
 <template>
-  <section class="w-full" aria-labelledby="summer-schedule-title">
-    <div class="overflow-hidden rounded-[2rem] border border-amber-500/40 bg-amber-500/10">
-      <div class="flex items-center gap-3 bg-amber-500 px-6 py-4 text-stone-950">
-        <Sun class="size-6 shrink-0" :stroke-width="2.25" aria-hidden="true" />
-        <p class="font-display text-sm font-black uppercase tracking-[0.18em]">
-          Liga Lato
-        </p>
-      </div>
-
-      <div class="p-6 sm:p-8">
-        <h1 id="summer-schedule-title" class="font-display text-4xl font-black uppercase italic tracking-tight">
-          Terminarz Lato
+  <div class="flex flex-col gap-6" aria-labelledby="summer-schedule-title">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="label text-lime">Sezon letni · Liga Lato</p>
+        <h1 id="summer-schedule-title" class="mt-2 font-display text-5xl font-black uppercase italic leading-[0.9] sm:text-6xl">
+          Liga <span class="text-glow text-accent">Lato</span>
         </h1>
-        <p class="mt-3 text-sm leading-relaxed text-muted">
-          Kto z kim gra i o której. Wyniki Ligi Lato nie liczą się do DPI ani do tabeli sezonu zasadniczego.
-        </p>
+      </div>
+    </header>
 
-        <SummerSectionNav current="terminarz" />
+    <SummerSectionNav current="terminarz" />
 
-        <div v-if="loading" class="mt-8 h-40 animate-pulse rounded-2xl bg-fg/10" aria-hidden="true" />
+    
+    <div class="flex flex-col gap-6">
 
-        <p v-else-if="problem" class="mt-8 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-600 dark:text-red-300" role="alert">
+        <div v-if="loading" class="h-40 animate-pulse rounded-2xl bg-fg/10" aria-hidden="true" />
+
+        <p v-else-if="problem" class="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-600 dark:text-red-300" role="alert">
           {{ problem }}
         </p>
 
-        <p v-else-if="empty" class="mt-8 rounded-2xl border border-line px-4 py-3 text-sm text-muted">
+        <p v-else-if="empty" class="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-muted">
           Terminarz Ligi Lato pojawi się po losowaniu.
         </p>
 
-        <div v-else class="mt-8 flex flex-col gap-8">
+        <div v-else class="flex flex-col gap-8">
           <article
             v-for="group in groups"
             :key="group.id"
-            class="overflow-hidden rounded-2xl border border-amber-500/25 bg-surface"
+            class="overflow-hidden rounded-2xl border border-line bg-surface"
           >
             <h2 class="border-b border-line px-4 py-3 font-display text-xl font-black uppercase italic">
               {{ group.title }}
@@ -266,9 +261,8 @@ function openMatch(match: SummerFixture) {
             </div>
           </article>
         </div>
-      </div>
     </div>
 
     <SummerMatchDetailsModal :match="selectedMatch" @close="selectedMatch = null" />
-  </section>
+  </div>
 </template>

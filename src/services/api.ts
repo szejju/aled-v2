@@ -164,6 +164,8 @@ export interface PlayerListItem {
     matchesPlayed: number
     wins: number
     losses: number
+    /** Skuteczność dablów z StatsEngine. Starsza funkcja mogła tego pola nie zwracać. */
+    doublesPct?: number
   }
   achievements: PlayerAchievements
 }
@@ -201,6 +203,33 @@ export const getSchedule = makeCallable<
   { division: string; group?: string },
   ScheduleResponse
 >('getSchedule')
+
+/** Tabela Dywizji 0. Osobny koszyk meczów, bez kar i stref. */
+export const getDivisionZeroTable = makeCallable<
+  Record<string, never>,
+  DivisionTableResponse
+>('getDivisionZeroTable')
+
+/** Terminarz Dywizji 0, jedna lista spotkań. */
+export const getDivisionZeroSchedule = makeCallable<
+  Record<string, never>,
+  ScheduleResponse
+>('getDivisionZeroSchedule')
+
+export const joinDivisionZero = makeCallable<
+  Record<string, never>,
+  { success: boolean; message: string }
+>('joinDivisionZero')
+
+export const createDivisionZeroMatch = makeCallable<
+  { opponentId: string; date: string; time: string; timestamp: number },
+  { success: boolean; message: string; matchId: string }
+>('createDivisionZeroMatch')
+
+export const promoteFromDivisionZero = makeCallable<
+  { oldPlayerId: string; newPlayerId: string },
+  { success: boolean; message: string }
+>('promoteFromDivisionZero')
 
 /** Pobiera listę zawodników (getPlayersList). `division` opcjonalne = wszyscy. */
 export const getPlayersList = makeCallable<
@@ -497,6 +526,7 @@ export interface ProposeMatchDatePayload {
   isException: boolean;
   exceptionReason?: string;
   isCup: boolean;
+  isDivisionZero?: boolean;
 }
 
 /** Proponuje nowy termin meczu (lub wyjątek do Admina). */
@@ -517,6 +547,7 @@ export interface RespondToMatchDatePayload {
   timestamp?: number;
   isException?: boolean;
   exceptionReason?: string;
+  isDivisionZero?: boolean;
 }
 
 /** Akceptuje, odrzuca albo podmienia propozycję terminu meczu. */
@@ -710,6 +741,7 @@ export interface SubmitMatchResultPayload {
   p2Stats?: Record<string, unknown>
   screenUrl1: string
   screenUrl2?: string
+  isDivisionZero?: boolean
 }
 
 /** Gracz wysyła wynik meczu ze screenami (status: pending_result). */
@@ -736,6 +768,7 @@ export const submitPollVote = makeCallable<
 export interface AdminSaveMatchPayload {
   matchId: string
   isCupMatch: boolean
+  isDivisionZero?: boolean
   s1: number
   s2: number
   l1?: number
@@ -836,7 +869,7 @@ export const updateGlobalSettings = makeCallable<
 export interface ForceMatchDatePayload {
   matchId: string
   isCup: boolean
-  scope?: 'league' | 'cup' | 'summer'
+  scope?: 'league' | 'cup' | 'summer' | 'division0'
   date: string
   time: string
 }
@@ -900,8 +933,6 @@ export const setCupStatusAdmin = makeCallable<
 export interface GenerateCupGroupStagePayload {
   numberOfGroups: number
   playersPerGroup: number
-  advancingPerGroup: number
-  luckyLosers: number
 }
 
 export interface GenerateCupGroupStageResult {
@@ -916,17 +947,20 @@ const callGenerateCupGroupStage = makeCallable<
   GenerateCupGroupStageResult
 >('generateCupGroupStage')
 
-/** Losuje równe grupy o zadanej liczebności i zapisuje konfigurację awansu. */
+/** Losuje równe grupy o zadanej liczebności. Awans ustala się później, przy drabince. */
 export function apiGenerateCupGroups(
   numberOfGroups: number,
   playersPerGroup: number,
-  advancingPerGroup: number,
-  luckyLosers: number,
 ) {
-  return callGenerateCupGroupStage({ numberOfGroups, playersPerGroup, advancingPerGroup, luckyLosers })
+  return callGenerateCupGroupStage({ numberOfGroups, playersPerGroup })
 }
 
-// ─── generateCupKnockoutStage (drabinka z cup/settings) ─────────────────────
+// ─── generateCupKnockoutStage (drabinka; awans z żądania) ───────────────────
+
+export interface GenerateCupKnockoutStagePayload {
+  advancingPerGroup: number
+  luckyLosers: number
+}
 
 export interface GenerateCupKnockoutStageResult {
   success: boolean
@@ -936,21 +970,22 @@ export interface GenerateCupKnockoutStageResult {
   totalRounds: number
 }
 
-/** Drabinka KO z tabel grup i lucky losers zapisanych w cup/settings. */
+/** Drabinka KO. Awans i lucky losers przychodzą z żądania, nie z losowania grup. */
 export const generateCupKnockoutStage = makeCallable<
-  Record<string, never>,
+  GenerateCupKnockoutStagePayload,
   GenerateCupKnockoutStageResult
 >('generateCupKnockoutStage')
 
-/** Drabinka KO. Backend sam czyta grupy, terminarz i cup/settings. */
-export function apiGenerateCupKnockout() {
-  return generateCupKnockoutStage({})
+/** Drabinka KO z podaną liczbą awansujących i lucky losers. */
+export function apiGenerateCupKnockout(advancingPerGroup: number, luckyLosers: number) {
+  return generateCupKnockoutStage({ advancingPerGroup, luckyLosers })
 }
 
 // ─── setDoubleWalkoverAdmin (Obustronny Walkower 0:0) ───────────────────────
 
 export interface SetDoubleWalkoverPayload {
   matchId: string
+  isDivisionZero?: boolean
 }
 
 /** Admin zapisuje obustronny walkower 0:0 (liga lub puchar). */
@@ -997,6 +1032,7 @@ export interface AwardWalkoverPayload {
   walkoverPlayerId: string
   /** Legi zwycięzcy: 5 albo 6. Rywal dostaje 0. */
   walkoverScore: number
+  isDivisionZero?: boolean
 }
 
 export interface AwardWalkoverResponse {

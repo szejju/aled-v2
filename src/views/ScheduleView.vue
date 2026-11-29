@@ -9,7 +9,8 @@ import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { get, ref as dbRef } from 'firebase/database'
 import MatchDetailsModal from '@/components/schedule/MatchDetailsModal.vue'
-import { getSchedule, getPlayersList, type ScheduleMatch, type ScheduleRound } from '@/services/api'
+import { getDivisionZeroSchedule, getSchedule, getPlayersList, type ScheduleMatch, type ScheduleRound } from '@/services/api'
+import { isDivisionZero } from '@/utils/divisions'
 import { listedScore } from '../../functions/src/league/walkover.ts'
 import { getDatabaseClient } from '@/services/firebase'
 import { formatWarsawDate, isoToEuropean, roundWindowFromStart } from '@/utils/roundWindow'
@@ -40,7 +41,7 @@ const mainDivisions = computed<{ id: string; label: string }[]>(() => {
   const nums = new Set<string>()
   allRawDivisions.value.forEach((d) => {
     const n = extractDivNum(d.id)
-    if (n) nums.add(n)
+    if (n && n !== '0') nums.add(n)
   })
   return [...nums].sort((a, b) => parseInt(a) - parseInt(b)).map((n) => ({
     id: n,
@@ -123,7 +124,7 @@ onMounted(async () => {
     const uniqueDivs = [...new Set(
       (res.players ?? [])
         .map((p) => p.div)
-        .filter((d): d is string => !!d && !/poczekalnia/i.test(d))
+        .filter((d): d is string => !!d && !/poczekalnia/i.test(d) && !isDivisionZero(d))
     )].sort((a, b) => {
       const na = parseInt(a.replace(/\D/g, ''), 10) || 99
       const nb = parseInt(b.replace(/\D/g, ''), 10) || 99
@@ -170,15 +171,20 @@ function presentRounds(rounds: ScheduleRound[]): ScheduleRound[] {
 
 /** Czy jesteśmy w trybie Baraży (przycisk BARAŻE w pierwszym rzędzie). */
 const isBarrageMode = computed(() => selectedMainDiv.value === 'BARAŻE')
+const isZeroMode = computed(() => selectedMainDiv.value === 'D0')
+
+/** Mecz zapisany przez generator baraży (`div: BARAŻ O …`, `isPlayoff`). */
+function isBarrageMatch(match: ScheduleMatch): boolean {
+  return match.isPlayoff === true || /BARAŻ/i.test(String(match.div ?? ''))
+}
 
 /** Cele barażowe odkryte ze zwróconych przez API meczów (np. "BARAŻ O 1 DYWIZJĘ"). */
 const barrageTargets = computed<{ id: string; label: string }[]>(() => {
   const targets = new Set<string>()
   allBarrageRounds.value.forEach((r) => {
     r.matches.forEach((m) => {
-      if (m.div && /BARAŻ/i.test(String(m.div))) {
-        targets.add(String(m.div))
-      }
+      const div = String(m.div ?? '').trim()
+      if (div && /BARAŻ/i.test(div)) targets.add(div)
     })
   })
   return [...targets].sort().map((t) => {
@@ -189,6 +195,11 @@ const barrageTargets = computed<{ id: string; label: string }[]>(() => {
 
 const setDivision = (divId: string) => {
   selectedMainDiv.value = divId
+  if (divId === 'D0') {
+    selectedGroup.value = null
+    void fetchSchedule()
+    return
+  }
   if (divId === 'BARAŻE') {
     selectedGroup.value = null
     fetchAllBarrages()
@@ -207,17 +218,25 @@ const setGroupOrTarget = (id: string) => {
   selectedGroup.value = id
 }
 
-/** Pobiera oba typy baraży i odkrywa cele do drugiego rzędu przycisków. */
+/**
+ * Pobiera rzeczywiste pary barażowe.
+ * Generator zapisuje je jako `BARAŻ O {cel}`, więc zapytanie „BARAŻ”
+ * trafia w ten zapis. Puste „BARAŻE MISTRZOSTWA” / „BARAŻE SPADEK” zostawiały
+ * na ekranie poprzedni terminarz ligowy.
+ */
 const fetchAllBarrages = async () => {
   loading.value = true
   error.value = null
+  allBarrageRounds.value = []
+  selectedGroup.value = null
   try {
-    const [res1, res2] = await Promise.all([
-      getSchedule({ division: 'BARAŻE MISTRZOSTWA' }),
-      getSchedule({ division: 'BARAŻE SPADEK' }),
-    ])
-    allBarrageRounds.value = presentRounds([...(res1.schedule ?? []), ...(res2.schedule ?? [])])
-    // Auto-wybór pierwszego celu barażowego
+    const res = await getSchedule({ division: 'BARAŻ' })
+    allBarrageRounds.value = presentRounds(res.schedule ?? [])
+      .map((round) => ({
+        ...round,
+        matches: round.matches.filter(isBarrageMatch),
+      }))
+      .filter((round) => round.matches.length > 0)
     if (barrageTargets.value.length > 0) {
       selectedGroup.value = barrageTargets.value[0].id
     }
@@ -229,20 +248,39 @@ const fetchAllBarrages = async () => {
   }
 }
 
-/** Widoczne kolejki – zależnie od trybu: liga (API) lub baraże (filtrowane kliencko). */
+/** Widoczne kolejki – liga z API albo wyłącznie pary barażowe. */
 const visibleRounds = computed<ScheduleRound[]>(() => {
-  if (isBarrageMode.value && selectedGroup.value) {
-    return allBarrageRounds.value
-      .map((r) => ({
-        ...r,
-        matches: r.matches.filter((m) => String(m.div) === selectedGroup.value),
-      }))
-      .filter((r) => r.matches.length > 0)
-  }
-  return rounds.value
+  if (!isBarrageMode.value) return rounds.value
+  if (!selectedGroup.value) return allBarrageRounds.value
+  return allBarrageRounds.value
+    .map((r) => ({
+      ...r,
+      matches: r.matches.filter((m) => String(m.div ?? '').trim() === selectedGroup.value),
+    }))
+    .filter((r) => r.matches.length > 0)
 })
 
+const emptyScheduleMessage = computed(() =>
+  isBarrageMode.value
+    ? 'Baraże czekają na zakończenie sezonu regularnego'
+    : 'Brak meczów w tej dywizji.',
+)
+
 const fetchSchedule = async () => {
+  if (isZeroMode.value) {
+    loading.value = true
+    error.value = null
+    try {
+      const res = await getDivisionZeroSchedule({})
+      rounds.value = presentRounds(res.schedule ?? [])
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Nie udało się pobrać terminarza Dywizji 0'
+      rounds.value = []
+    } finally {
+      loading.value = false
+    }
+    return
+  }
   const divId = resolvedDivisionId.value
   if (!divId) return
   loading.value = true
@@ -260,7 +298,8 @@ const fetchSchedule = async () => {
 
 // Pobranie terminarza przy zmianie dywizji/grupy (tylko tryb ligowy).
 watch(resolvedDivisionId, (id) => {
-  if (id && !isBarrageMode.value) fetchSchedule()
+  if (isZeroMode.value || isBarrageMode.value) return
+  if (id) fetchSchedule()
 })
 
 /** Klucze kolejek (już posortowane przez backend). */
@@ -400,6 +439,16 @@ const getTimeText = (m: ScheduleMatch) => {
         {{ div.label }}
       </button>
 
+      <button
+        type="button"
+        :aria-current="isZeroMode ? 'true' : undefined"
+        class="rounded-full px-4 py-2 font-display text-sm font-bold uppercase tracking-[0.1em] transition-colors"
+        :class="isZeroMode ? 'bg-sky-500 text-white' : 'bg-surface-2 text-muted hover:text-fg'"
+        @click="setDivision('D0')"
+      >
+        Dywizja 0
+      </button>
+
       <!-- Baraże – przycisk w pierwszym rzędzie -->
       <button
         type="button"
@@ -504,7 +553,7 @@ const getTimeText = (m: ScheduleMatch) => {
 
     <!-- Brak meczów -->
     <section v-else-if="sortedRounds.length === 0" class="bento p-10 text-center">
-      <p class="label text-muted">Brak meczów w tej dywizji.</p>
+      <p class="label text-muted">{{ emptyScheduleMessage }}</p>
     </section>
 
 

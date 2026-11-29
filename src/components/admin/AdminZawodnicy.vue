@@ -13,6 +13,7 @@ import AdminSectionCard from './shared/AdminSectionCard.vue'
 import AdminVerificationQueue from './AdminVerificationQueue.vue'
 import { usePlayerDirectory } from '@/composables/usePlayerDirectory'
 import { usePlayerKick, usePlayerReplace } from '@/composables/useRosterModals'
+import { isDivisionZero } from '@/utils/divisions'
 import { useRtdbValue } from '@/composables/useRtdbValue'
 import { errorText } from '@/utils/errorText'
 import { matchesPlayerQuery } from '@/utils/playerName'
@@ -536,6 +537,7 @@ onMounted(() => {
         <h3 id="repl-title" class="font-display font-extrabold text-xl uppercase text-fg">{{ replStep === 1 ? 'Podmien gracza' : 'Ostateczne potwierdzenie' }}</h3>
         <p class="text-sm text-muted">Zastepujesz: <span class="font-bold text-fg">{{ replTarget?.firstName }} {{ replTarget?.lastName }}</span></p>
         <p v-if="replStep === 2" class="text-sm text-muted">Nowy gracz: <span class="font-bold text-fg">{{ playerLabel(replChoice) }}</span>. Mecze dostaje zastepca. Stary profil schodzi do rezerwy i zachowuje weryfikacje.</p>
+        <p v-if="replStep === 2 && isDivisionZero(replChoice?.div)" class="text-sm text-sky-300">Zmiennik z Dywizji 0 przejmuje ten slot razem z rozegranym bilansem. Otwarte mecze D0 bez protokołu zostaną anulowane. Historia D0 zostaje na miejscu.</p>
         <input v-if="replStep === 1" v-model="replSearch" type="text" placeholder="Szukaj gracza..." class="w-full rounded-xl border border-line bg-surface-2 px-4 py-2.5 text-sm text-fg"/>
         <div v-if="replStep === 1" class="max-h-[300px] overflow-y-auto space-y-1"><button v-for="p in replList" :key="p.id" type="button" @click="replNewId=p.id; replStep=1" :class="['w-full text-left rounded-xl px-4 py-3 text-sm transition-colors',replNewId===p.id?'bg-lime/15 text-lime font-bold':'hover:bg-surface-2 text-fg']">{{ p.firstName }} {{ p.lastName }} <span class="text-muted text-xs">{{ p.div||'--' }}</span></button></div>
         <button type="button" @click="confirmRepl" :disabled="replLoading||!replNewId" class="w-full rounded-xl bg-lime text-on-lime px-6 py-3 font-display font-extrabold uppercase text-xs tracking-widest hover:bg-lime/90 disabled:opacity-50 transition-colors">{{ replLoading ? 'Podmieniam...' : (replStep === 1 ? 'Tak, kontynuuj' : 'Potwierdz podmiane') }}</button>

@@ -3,6 +3,7 @@
  * Ta sama funkcja zasila Cloud Function i widok, żeby lista nie wracała do mocka.
  */
 
+import { isDivisionZero } from "./divisionZero.js";
 import { isSingleWalkover, listedScore } from "./walkover.js";
 
 export interface ListedMatch {
@@ -183,6 +184,7 @@ function toListed(id: string, match: RawFixture, source: 'league' | 'cup' | 'sum
 
 function rowsOf(value: unknown, source: 'league' | 'cup' | 'summer'): ListedMatch[] {
   return Object.entries(asRecord(value))
+    .filter(([, match]) => source !== 'league' || !isDivisionZero(match.div))
     .map(([id, match]) => toListed(id, match, source))
     .filter((match): match is ListedMatch => match !== null)
 }

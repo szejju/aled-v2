@@ -16,6 +16,9 @@ import {
   type CurrentMatchData,
 } from "../league/playerAchievements.js";
 import { buildSeasonSnapshot } from "../league/seasonSnapshot.js";
+import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, clearDivisionZeroPair, divisionZeroPairKey, isDivisionZero } from "../league/divisionZero.js";
+import { parseAverage } from "../matches/protocolRules.js";
+import { buildDivisionZeroTable } from "../division0/table.js";
 import { chosenWalkoverMargin, CUP_WALKOVER_SETS, scoresForWinner } from "../league/walkover.js";
 import { buildSummerStandings } from "../summer_league/actions.js";
 import { summerMatchKey } from "../summer_league/scoreRules.js";
@@ -96,7 +99,21 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
 
     await matchRef.update(updatePayload);
 
+    const divisionZeroResult = sourcePath === DIVISION_ZERO_SCHEDULE || isDivisionZero(matchData.div);
+    if (divisionZeroResult) {
+      const left = typeof matchData.p1Id === "string" ? matchData.p1Id : "";
+      const right = typeof matchData.p2Id === "string" ? matchData.p2Id : "";
+      if (left && right) {
+        try {
+          await database.ref(`${DIVISION_ZERO_PAIRS}/${divisionZeroPairKey(left, right)}`).set(null);
+        } catch (pairError) {
+          console.error("[approveMatchResult] Nie zdjęto blokady pary Dywizji 0.", pairError);
+        }
+      }
+    }
+
     // Mecz już leży w bazie. Archeolog nie może przewrócić odpowiedzi sędziego.
+    // Dywizja 0 nie dostaje kamieni milowych ani epików.
     try {
       const played = officialResult({
         matchId,
@@ -107,7 +124,7 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
         p1Stats,
         p2Stats,
       });
-      if (played) await settleMatchAchievements(played);
+      if (played && !divisionZeroResult) await settleMatchAchievements(played);
     } catch (archeologistError) {
       console.error(
         "[evaluatePlayerAchievements] Odznaki po meczu nie zostały zapisane.",
@@ -317,8 +334,16 @@ export const assignPlayerToDivision = functions.https.onCall(async (request) => 
 
   const { playerId, division } = request.data;
   if (!playerId || !division) throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane.');
+  const targetLabel = `DYWIZJA ${String(division).trim()}`;
+  if (isDivisionZero(division) || isDivisionZero(targetLabel) || String(division).trim() === "0") {
+    throw new functions.https.HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
+  }
+  const currentSnap = await db().ref(`players/${playerId}/div`).once("value");
+  if (isDivisionZero(currentSnap.val())) {
+    throw new functions.https.HttpsError("failed-precondition", "Zawodnika z Dywizji 0 przenosi promocja na wolny slot.");
+  }
 
-  await db().ref(`players/${playerId}`).update({ div: 'DYWIZJA ' + division });
+  await db().ref(`players/${playerId}`).update({ div: targetLabel });
   return { success: true, message: `Gracz przypisany do ${division}.` };
 });
 
@@ -464,6 +489,9 @@ export const replacePlayer = functions.https.onCall(async (request) => {
     const newPlayerSnap = await database.ref(`players/${newPlayerId}`).once('value');
     const newPlayer = newPlayerSnap.val();
     if (!newPlayer) throw new functions.https.HttpsError('not-found', 'Nowy gracz nie istnieje.');
+    if (!isCup && isDivisionZero(newPlayer.div)) {
+      throw new functions.https.HttpsError("failed-precondition", "Zmiennika z Dywizji 0 wpuszcza osobna promocja.");
+    }
     const fullName = `${newPlayer.lastName} ${newPlayer.firstName}`;
 
     if (isCup) {
@@ -508,6 +536,9 @@ export const replacePlayer = functions.https.onCall(async (request) => {
       const previousDiv = typeof oldPlayer.div === "string" && oldPlayer.div
         ? oldPlayer.div
         : (typeof oldPlayerDiv === "string" ? oldPlayerDiv : "");
+      if (isDivisionZero(previousDiv) || isDivisionZero(oldPlayer.div)) {
+        throw new functions.https.HttpsError("failed-precondition", "Gracza z Dywizji 0 nie podmienia się w slocie ligowym.");
+      }
       updates[`players/${oldPlayerId}/isDisqualified`] = true;
       updates[`players/${oldPlayerId}/div`] = null;
       updates[`players/${oldPlayerId}/rosterHold`] = {
@@ -944,6 +975,17 @@ export const massAssignPlayers = functions.https.onCall(async (request) => {
   
   // Jeśli targetDiv to puste pole (''), oznacza to powrót do poczekalni
   const divValue = targetDiv === 'POCZEKALNIA' ? '' : targetDiv;
+  if (isDivisionZero(divValue) || isDivisionZero(targetDiv)) {
+    throw new functions.https.HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
+  }
+  const rosterSnap = await database.ref("players").once("value");
+  const roster = rosterSnap.val() || {};
+  for (const id of playerIds) {
+    const current = roster?.[id]?.div;
+    if (isDivisionZero(current)) {
+      throw new functions.https.HttpsError("failed-precondition", "Graczy z Dywizji 0 nie przenosi masowe przypisanie.");
+    }
+  }
 
   playerIds.forEach(id => {
     updates[`players/${id}/div`] = divValue;
@@ -1006,8 +1048,11 @@ const validateDartsStats = (
   if (!stats) return null;
   const { avg, hf, sl, da } = stats;
 
-  if (avg !== undefined && avg !== '' && (Number(avg) > 167 || Number(avg) < 0))
-    return `Błąd (${playerLabel}): Maks. AVG to 167!`;
+  if (avg !== undefined && avg !== "") {
+    const parsed = parseAverage(typeof avg === "number" ? avg : String(avg));
+    if (parsed === null) return `Błąd (${playerLabel}): Średnia to liczba od 0 do 167.`;
+    stats.avg = parsed;
+  }
 
   if (hf !== undefined && hf !== '') {
     const numHf = Number(hf);
@@ -1076,19 +1121,27 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
       "Brak uprawnień.",
     );
 
-  const { matchId, isCupMatch, s1, s2, l1, l2, p1Stats, p2Stats } =
+  const { matchId, isCupMatch, isDivisionZero: divisionZeroFlag, s1, s2, l1, l2, p1Stats, p2Stats } =
     request.data;
   if (!matchId || s1 === undefined || s2 === undefined)
     throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
 
+  const divisionZero = divisionZeroFlag === true;
+  if (divisionZero && isCupMatch === true) {
+    throw new functions.https.HttpsError("invalid-argument", "Mecz Dywizji 0 nie jest meczem pucharu.");
+  }
+
   const database = db();
-  const basePath = isCupMatch ? "cup/schedule" : "schedule";
+  const basePath = divisionZero ? DIVISION_ZERO_SCHEDULE : isCupMatch ? "cup/schedule" : "schedule";
 
   try {
     const snap = await database.ref(`${basePath}/${matchId}`).once("value");
     const match = snap.val();
     if (!match)
       throw new functions.https.HttpsError("not-found", "Mecz nie istnieje.");
+    if (divisionZero && match.div != null && match.div !== "" && !isDivisionZero(match.div)) {
+      throw new functions.https.HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
+    }
 
     // Walidacja statystyk darta
     const err1 = validateDartsStats(
@@ -1130,9 +1183,17 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
         .ref(`${basePath}/${matchId}`)
         .once("value");
       await processKnockoutAdvancement(database, matchId, freshSnap.val());
-    } else if (!isCupMatch) {
+    } else if (!isCupMatch && !divisionZero) {
       await recalculatePlayerGlobalStats(database, match.p1Id);
       await recalculatePlayerGlobalStats(database, match.p2Id);
+    }
+
+    if (divisionZero) {
+      try {
+        await clearDivisionZeroPair(database, match);
+      } catch (pairError) {
+        console.error("[adminSaveMatchResult] Nie zdjęto blokady pary Dywizji 0.", pairError);
+      }
     }
 
     // TODO: Tutaj w przyszłości podepniemy API Mobilne (calculateAllStats)
@@ -1147,7 +1208,7 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
         p1Stats,
         p2Stats,
       });
-      if (played) await settleMatchAchievements(played);
+      if (played && !divisionZero) await settleMatchAchievements(played);
     } catch (archeologistError) {
       console.error(
         "[evaluatePlayerAchievements] Odznaki po meczu nie zostały zapisane.",
@@ -1272,14 +1333,15 @@ function forceDateMatchId(value: unknown): string | null {
   return id;
 }
 
-function forceDateScope(data: Record<string, unknown>): "league" | "cup" | "summer" {
-  if (data.scope === "league" || data.scope === "cup" || data.scope === "summer") return data.scope;
+function forceDateScope(data: Record<string, unknown>): "league" | "cup" | "summer" | "division0" {
+  if (data.scope === "league" || data.scope === "cup" || data.scope === "summer" || data.scope === "division0") return data.scope;
   return data.isCup === true ? "cup" : "league";
 }
 
-function forceDatePath(scope: "league" | "cup" | "summer"): string {
+function forceDatePath(scope: "league" | "cup" | "summer" | "division0"): string {
   if (scope === "cup") return "cup/schedule";
   if (scope === "summer") return "summer_league/schedule";
+  if (scope === "division0") return DIVISION_ZERO_SCHEDULE;
   return "schedule";
 }
 
@@ -1306,6 +1368,10 @@ export const forceMatchDateAdmin = functions.https.onCall(async (request) => {
   const snap = await matchRef.once("value");
   if (!snap.exists()) {
     throw new functions.https.HttpsError("not-found", "Mecz nie istnieje.");
+  }
+  const stored = snap.val() as { div?: unknown };
+  if (scope === "division0" && stored?.div != null && stored.div !== "" && !isDivisionZero(stored.div)) {
+    throw new functions.https.HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
   }
 
   await matchRef.update({
@@ -1370,6 +1436,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       snapPenalties,
       snapStructure,
       snapDivisionSettings,
+      snapDivisionZero,
     ] = await Promise.all([
       database.ref("players").once("value"),
       database.ref("schedule").once("value"),
@@ -1377,10 +1444,12 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       database.ref("penalties").once("value"),
       database.ref("settings/leagueStructure").once("value"),
       database.ref("divisionsSettings").once("value"),
+      database.ref(DIVISION_ZERO_SCHEDULE).once("value"),
     ]);
 
     const playersData = asRecord(snapPlayers.val());
     const scheduleData = asRecord(snapSchedule.val());
+    const divisionZeroSchedule = asRecord(snapDivisionZero.val());
     const cupData = asRecord(snapCup.val());
     const penaltiesData = asRecord(snapPenalties.val());
     const activePlayersArchive: Record<string, unknown> = {};
@@ -1404,6 +1473,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
     });
 
     updates["schedule"] = null;
+    updates["division0"] = null;
     updates["cup"] = null;
     updates["penalties"] = null;
     updates["settings/currentSeason"] = nextSeason;
@@ -1423,6 +1493,10 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       cupStats: toRtdb(snapshot.cupStats),
       tables: toRtdb(snapshot.tables),
       trophies: toRtdb(seasonClose.trophies),
+      division0: {
+        schedule: toRtdb(divisionZeroSchedule),
+        table: toRtdb(buildDivisionZeroTable(playersData, divisionZeroSchedule)),
+      },
     };
   } catch (err) {
     console.error(
@@ -1497,13 +1571,23 @@ export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => 
   if (!uid || !(await verifyAdmin(uid)))
     throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
 
-  const { matchId } = request.data;
+  const { matchId, isDivisionZero: divisionZeroFlag } = request.data ?? {};
   if (!matchId)
     throw new functions.https.HttpsError('invalid-argument', 'Brak ID meczu.');
 
-  const isCup = matchId.startsWith('CUP-');
-  const basePath = isCup ? `cup/schedule/${matchId}` : `schedule/${matchId}`;
+  const divisionZero = divisionZeroFlag === true;
+  const isCup = !divisionZero && typeof matchId === 'string' && matchId.startsWith('CUP-');
+  const basePath = divisionZero
+    ? `${DIVISION_ZERO_SCHEDULE}/${matchId}`
+    : isCup ? `cup/schedule/${matchId}` : `schedule/${matchId}`;
   const matchSnap = await db().ref(basePath).once('value');
+  const before = matchSnap.val();
+  if (divisionZero) {
+    if (!before) throw new functions.https.HttpsError('not-found', 'Mecz nie istnieje.');
+    if (before.div != null && before.div !== '' && !isDivisionZero(before.div)) {
+      throw new functions.https.HttpsError('failed-precondition', 'To nie jest mecz Dywizji 0.');
+    }
+  }
 
   await db().ref(basePath).update({
     score1: 0,
@@ -1513,16 +1597,24 @@ export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => 
     isPlayed: true,
   });
 
+  if (divisionZero) {
+    try {
+      await clearDivisionZeroPair(db(), before);
+    } catch (pairError) {
+      console.error("[setDoubleWalkoverAdmin] Nie zdjęto blokady pary Dywizji 0.", pairError);
+    }
+  }
+
   try {
     const played = officialResult({
       matchId,
-      before: matchSnap.val(),
+      before,
       isCup,
       score1: 0,
       score2: 0,
       isDoubleWO: true,
     });
-    if (played) await settleMatchAchievements(played);
+    if (played && !divisionZero) await settleMatchAchievements(played);
   } catch (archeologistError) {
     console.error(
       "[evaluatePlayerAchievements] Odznaki po meczu nie zostały zapisane.",

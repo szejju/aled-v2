@@ -3,7 +3,7 @@
  * Terminarz grupuje po pełnej nazwie, np. "DYWIZJA 2 GRUPA A".
  * Pusta dywizja i wpis "POCZEKALNIA" to ta sama poczekalnia.
  */
-import { extractDivisionNumber, isPlayableDivision } from '@/utils/divisions'
+import { extractDivisionNumber, isDivisionZero, isPlayableDivision } from '@/utils/divisions'
 import { asRecord } from '@/utils/rtdb'
 
 export const SOURCE_ALL = 'Wszyscy'
@@ -101,6 +101,7 @@ export function matchesMassSource(
   source: string,
   enrolled: boolean,
 ): boolean {
+  if (isDivisionZero(div)) return false
   if (source === SOURCE_ALL) return true
   if (source === SOURCE_WAITING) return isWaitingRoomDivision(div)
   if (source === SOURCE_ENROLLED) return enrolled
@@ -110,6 +111,7 @@ export function matchesMassSource(
 }
 
 export function matchesCurrentDivision(div: string | undefined | null, filter: string): boolean {
+  if (isDivisionZero(div)) return false
   if (!filter) return true
   if (filter === FILTER_WAITING) return isWaitingRoomDivision(div)
   return canonicalDivisionId(div) === filter
@@ -230,4 +232,81 @@ export function currentDivisionFilterOptions(
     options.push({ value: label, label: withCount(label, other.get(label) ?? 0) })
   }
   return options
+}
+
+/** Średnia z tabeli: liczba protokołów ze średnią i liczba oficjalnych meczów. */
+export interface CountedAverage {
+  realAvg: number
+  avgCount: number
+  matches: number
+}
+
+export type AssignmentAverageSource = 'league' | 'division0' | 'declared'
+
+export interface AssignmentAverage {
+  value: number | null
+  source: AssignmentAverageSource | null
+}
+
+export type AverageSortDirection = 'asc' | 'desc'
+
+function tableAverage(row: CountedAverage | null | undefined): number | null {
+  if (!row || row.avgCount <= 0 || !Number.isFinite(row.realAvg) || row.realAvg <= 0) return null
+  return row.realAvg
+}
+
+function declaredAverage(value: number | undefined): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 167) return null
+  return value
+}
+
+/**
+ * Średnia do przydziału.
+ * Aktywny w głównej lidze bierze realAvg z jej tabeli.
+ * Dywizja 0 oraz poczekalnia, która już w niej grała, biorą realAvg z tabeli Dywizji 0.
+ * Poczekalnia bez meczów Dywizji 0 bierze średnią ze zgłoszenia.
+ */
+export function assignmentAverage(input: {
+  div?: string | null
+  declaredAvg?: number
+  league?: CountedAverage | null
+  divisionZero?: CountedAverage | null
+}): AssignmentAverage {
+  const leagueValue = tableAverage(input.league)
+  const zeroValue = tableAverage(input.divisionZero)
+  const playedZero = (input.divisionZero?.matches ?? 0) > 0
+
+  if (isDivisionZero(input.div) || (isWaitingRoomDivision(input.div) && playedZero)) {
+    return zeroValue === null
+      ? { value: null, source: null }
+      : { value: zeroValue, source: 'division0' }
+  }
+  if (isWaitingRoomDivision(input.div)) {
+    const declared = declaredAverage(input.declaredAvg)
+    return declared === null
+      ? { value: null, source: null }
+      : { value: declared, source: 'declared' }
+  }
+  return leagueValue === null
+    ? { value: null, source: null }
+    : { value: leagueValue, source: 'league' }
+}
+
+export function assignmentAverageLabel(source: AssignmentAverageSource | null): string {
+  if (source === 'league') return 'Średnia z głównej ligi'
+  if (source === 'division0') return 'Średnia z tabeli Dywizji 0'
+  if (source === 'declared') return 'Średnia ze zgłoszenia'
+  return 'Brak średniej'
+}
+
+/** Brak średniej zawsze na końcu, niezależnie od kierunku. */
+export function compareAssignmentAverage(
+  left: number | null,
+  right: number | null,
+  direction: AverageSortDirection,
+): number {
+  if (left === null && right === null) return 0
+  if (left === null) return 1
+  if (right === null) return -1
+  return direction === 'asc' ? left - right : right - left
 }

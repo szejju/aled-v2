@@ -55,9 +55,6 @@ onMounted(async () => {
           News<span class="text-glow text-accent">y</span>
         </h1>
       </div>
-      <p class="max-w-sm text-sm leading-relaxed text-muted">
-        Relacje, wywiady, analizy i komunikaty – bądź na bieżąco z życiem ALED.
-      </p>
     </header>
 
     <template v-if="routeId">

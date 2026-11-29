@@ -2,6 +2,7 @@
 // rozstrzygane są remisy. Archiwum sezonu korzysta z tego samego porządku.
 
 import type { Match, MatchPlayerStats } from "../stats_engine/calculator.js";
+import { isDivisionZero } from "./divisionZero.js";
 import { isSingleWalkover, listedScore } from "./walkover.js";
 
 /**
@@ -128,6 +129,15 @@ function preparedLeagueMatch(raw: Record<string, unknown>): Record<string, unkno
   return next;
 }
 
+function hasOfficialScore(raw: Record<string, unknown>): boolean {
+  const prepared = preparedLeagueMatch(raw);
+  if (!listedScore(prepared, "league")) return false;
+  if (!legacyClosed(raw) && !isSingleWalkover(prepared)) return false;
+  const p1Id = textId(prepared.p1Id);
+  const p2Id = textId(prepared.p2Id);
+  return p1Id !== "" && p2Id !== "" && p1Id !== p2Id;
+}
+
 /** Baraż nie wchodzi do punktów, legów ani pojedynku bezpośredniego. */
 export function isBarrageMatch(match: unknown): boolean {
   const raw = asRecord(match);
@@ -144,17 +154,22 @@ export function isBarrageMatch(match: unknown): boolean {
  */
 export function isOfficialLeagueMatch(match: unknown): boolean {
   const raw = asRecord(match);
-  if (!raw || isBarrageMatch(raw)) return false;
-  const prepared = preparedLeagueMatch(raw);
-  if (!listedScore(prepared, "league")) return false;
-  if (!legacyClosed(raw) && !isSingleWalkover(prepared)) return false;
-  const p1Id = textId(prepared.p1Id);
-  const p2Id = textId(prepared.p2Id);
-  return p1Id !== "" && p2Id !== "" && p1Id !== p2Id;
+  if (!raw || isBarrageMatch(raw) || isDivisionZero(divisionLabel(raw))) return false;
+  return hasOfficialScore(raw);
+}
+
+/** Zatwierdzony mecz Dywizji 0. Ten sam próg wyniku co liga, osobny koszyk. */
+export function isOfficialDivisionZeroMatch(match: unknown): boolean {
+  const raw = asRecord(match);
+  if (!raw || !isDivisionZero(divisionLabel(raw))) return false;
+  return hasOfficialScore(raw);
 }
 
 /** Zostawia wyłącznie mecze, z których wolno liczyć tabelę. */
-export function collectOfficialLeagueMatches(schedule: unknown): Match[] {
+export function collectOfficialLeagueMatches(
+  schedule: unknown,
+  kind: "league" | "division0" = "league",
+): Match[] {
   const rows = Array.isArray(schedule)
     ? schedule
     : Object.values(asRecord(schedule) ?? {});
@@ -162,7 +177,8 @@ export function collectOfficialLeagueMatches(schedule: unknown): Match[] {
 
   for (const value of rows) {
     const raw = asRecord(value);
-    if (!raw || !isOfficialLeagueMatch(raw)) continue;
+    const accept = kind === "division0" ? isOfficialDivisionZeroMatch(raw) : isOfficialLeagueMatch(raw);
+    if (!raw || !accept) continue;
     const prepared = preparedLeagueMatch(raw);
     const scores = listedScore(prepared, "league");
     const p1Id = textId(prepared.p1Id);
@@ -182,7 +198,7 @@ export function collectOfficialLeagueMatches(schedule: unknown): Match[] {
       p2Stats: legacyClosed(raw) ? statsOf(raw.p2Stats) : undefined,
       isDoubleWO: flagTrue(prepared.isDoubleWO),
       isPlayoff: false,
-      div: div !== "" ? div : undefined,
+      div: kind === "division0" ? "DYWIZJA 0" : (div !== "" ? div : undefined),
       status: status === "approved" ? "approved" : "played",
       round: matchRound(raw.round),
       timestamp: typeof raw.timestamp === "number" ? raw.timestamp : verifiedAt,

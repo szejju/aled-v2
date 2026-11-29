@@ -10,6 +10,7 @@ import admin from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
 import { adminInstance, db } from "../database/connection.js";
 import { StatsEngine, type Player } from "../stats_engine/calculator.js";
+import { isDivisionZero } from "../league/divisionZero.js";
 import { collectOfficialLeagueMatches, isBarrageMatch } from "../league/table.js";
 import {
   countsForCupGroup,
@@ -461,6 +462,7 @@ function plainRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function divisionLabel(div: unknown): string {
+  if (isDivisionZero(div)) return "";
   if (typeof div !== "string") return "";
   const normalized = div.trim().toUpperCase().replace(/\s+/g, " ");
   if (!normalized || normalized === "POCZEKALNIA") return "";
@@ -717,7 +719,7 @@ export const generateLeagueSchedule = functions.https.onCall(async (request) => 
   };
 });
 
-// ---- generateCupGroupStage (Puchar: Grupy -> Drabinka) -------------------
+// ---- generateCupGroupStage (Puchar: losowanie grup) ----------------------
 
 const CUP_GROUP_MAX = 26;
 
@@ -836,8 +838,6 @@ export const generateCupGroupStage = functions.https.onCall(async (request) => {
 
   const numberOfGroups = intInRange(request.data?.numberOfGroups, "numberOfGroups", 1, CUP_GROUP_MAX);
   const playersPerGroup = intInRange(request.data?.playersPerGroup, "playersPerGroup", 2, 64);
-  const advancingPerGroup = intInRange(request.data?.advancingPerGroup, "advancingPerGroup", 1, 512);
-  const luckyLosers = intInRange(request.data?.luckyLosers, "luckyLosers", 0, 512);
 
   const db = getDb();
   const [participantsSnap, playersSnap] = await Promise.all([
@@ -848,26 +848,6 @@ export const generateCupGroupStage = functions.https.onCall(async (request) => {
   const participants = plainRecord(participantsSnap.val()) ?? {};
   const players = plainRecord(playersSnap.val()) ?? {};
   const participantIds = Object.keys(participants).filter((id) => participants[id] != null);
-  const outsideZone = playersPerGroup - advancingPerGroup;
-
-  if (advancingPerGroup > playersPerGroup) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Awansujacych z grupy nie moze byc wiecej niz graczy w grupie.",
-    );
-  }
-  if (luckyLosers > 0 && outsideZone < 1) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Lucky losers wymagaja miejsca pod strefa awansu. Zmniejsz awans albo wyzeruj lucky losers.",
-    );
-  }
-  if (luckyLosers > numberOfGroups) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      `Lucky losers (${luckyLosers}) przekracza liczbe grup (${numberOfGroups}). Do puli wchodzi tylko jedno miejsce pod awansem z kazdej grupy.`,
-    );
-  }
   const needed = numberOfGroups * playersPerGroup;
   if (needed % 2 !== 0) {
     throw new functions.https.HttpsError(
@@ -879,13 +859,6 @@ export const generateCupGroupStage = functions.https.onCall(async (request) => {
     throw new functions.https.HttpsError(
       "failed-precondition",
       `Zapisanych jest ${participantIds.length}, a losowanie wymaga dokladnie ${needed} (${numberOfGroups} grup po ${playersPerGroup}). Nadwyzka nie jest ucinana — popraw sklad albo liczby.`,
-    );
-  }
-  const exitSize = numberOfGroups * advancingPerGroup + luckyLosers;
-  if (!isPowerOfTwo(exitSize)) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      `Wyjscie z grup ma ${exitSize} miejsc (${numberOfGroups} x ${advancingPerGroup} awansu + ${luckyLosers} lucky losers). Drabinka wymaga potegi dwojki, np. 4, 8, 16 lub 32.`,
     );
   }
 
@@ -914,14 +887,15 @@ export const generateCupGroupStage = functions.https.onCall(async (request) => {
     "cup/settings/status": "groups",
     "cup/settings/groupCount": numberOfGroups,
     "cup/settings/playersPerGroup": playersPerGroup,
-    "cup/settings/advancingPerGroup": advancingPerGroup,
-    "cup/settings/luckyLosers": luckyLosers,
+    // Decyzja o awansie zapada przy drabince. Stary plan nie moze jej zamrazac.
+    "cup/settings/advancingPerGroup": null,
+    "cup/settings/luckyLosers": null,
     "cup/bracket": null,
   });
 
   return {
     success: true,
-    message: `Faza grupowa wygenerowana (${summary}). Mecze: ${matches}. W grupie: ${playersPerGroup}. Awans z grupy: ${advancingPerGroup}, lucky losers: ${luckyLosers}.`,
+    message: `Faza grupowa wygenerowana (${summary}). Mecze: ${matches}. W grupie: ${playersPerGroup}.`,
     matches,
     groups: summary,
   };
@@ -1132,26 +1106,20 @@ function knockoutMatch(
 /**
  * Awans bezpośredni: jeden worek miejsc z grup, sortowany regulaminem pucharowym.
  * Lucky losers: tylko lokata tuż pod awansem z każdej grupy, ten sam regulamin, dopisani na końcu.
+ * Liczbę awansujących podaje wywołanie drabinki — nie zamrożony plan z losowania grup.
  * Pary 1 z N. Ta sama grupa może trafić na siebie w pierwszej rundzie.
  */
 export function buildCupKnockoutStage(
   groupsRaw: unknown,
   scheduleRaw: unknown,
-  settingsRaw: unknown,
   playersRaw: unknown,
   participantsRaw: unknown,
   now: number,
+  advancement: { advancingPerGroup: number; luckyLosers: number },
   leagueDpi: ReadonlyMap<string, number> = new Map(),
 ): CupKnockoutPlan {
-  const settings = plainRecord(settingsRaw) ?? {};
-  if (settings.advancingPerGroup === undefined || settings.luckyLosers === undefined) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Brak konfiguracji awansu w cup/settings. Najpierw wylosuj faze grupowa.",
-    );
-  }
-  const advancingPerGroup = intInRange(settings.advancingPerGroup, "advancingPerGroup", 1, 512);
-  const luckyLosers = intInRange(settings.luckyLosers, "luckyLosers", 0, 512);
+  const advancingPerGroup = intInRange(advancement.advancingPerGroup, "advancingPerGroup", 1, 512);
+  const luckyLosers = intInRange(advancement.luckyLosers, "luckyLosers", 0, 512);
 
   const groupRecord = plainRecord(groupsRaw) ?? {};
   const groupNames = Object.keys(groupRecord).sort((a, b) => a.localeCompare(b, "pl"));
@@ -1292,9 +1260,11 @@ function playedKnockoutIds(scheduleRaw: unknown): string[] {
 export const generateCupKnockoutStage = functions.https.onCall(async (request) => {
   await requireAdmin(request);
 
+  const advancingPerGroup = intInRange(request.data?.advancingPerGroup, "advancingPerGroup", 1, 512);
+  const luckyLosers = intInRange(request.data?.luckyLosers, "luckyLosers", 0, 512);
+
   const db = getDb();
-  const [settingsSnap, groupsSnap, scheduleSnap, playersSnap, participantsSnap, leagueSnap] = await Promise.all([
-    db.ref("cup/settings").once("value"),
+  const [groupsSnap, scheduleSnap, playersSnap, participantsSnap, leagueSnap] = await Promise.all([
     db.ref("cup/groups").once("value"),
     db.ref("cup/schedule").once("value"),
     db.ref("players").once("value"),
@@ -1308,10 +1278,10 @@ export const generateCupKnockoutStage = functions.https.onCall(async (request) =
   const plan = buildCupKnockoutStage(
     groupsSnap.val(),
     scheduleRaw,
-    settingsSnap.val(),
     playersSnap.val(),
     participantsSnap.val(),
     now,
+    { advancingPerGroup, luckyLosers },
     leagueDpiMap(playersSnap.val(), leagueSnap.val()),
   );
 
@@ -1321,6 +1291,8 @@ export const generateCupKnockoutStage = functions.https.onCall(async (request) =
   ]);
   const updates: Record<string, unknown> = {
     "cup/settings/status": "knockout",
+    "cup/settings/advancingPerGroup": plan.advancingPerGroup,
+    "cup/settings/luckyLosers": plan.luckyLosers,
     "cup/bracket": {
       generated: true,
       totalRounds: plan.totalRounds,

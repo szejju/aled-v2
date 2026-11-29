@@ -160,9 +160,6 @@ const showMatchDetails = (match: CupMatch) => { selectedMatch.value = match }
           Puchar <span class="text-glow text-accent">ALED</span>
         </h1>
       </div>
-      <p class="max-w-sm text-sm leading-relaxed text-muted">
-        System pucharowy ALED – zapisz sie, rywalizuj w grupach, a potem walcz w fazie pucharowej o mistrzostwo turnieju.
-      </p>
     </header>
 
     <div v-if="loading" class="flex items-center justify-center py-20">
@@ -220,7 +217,7 @@ const showMatchDetails = (match: CupMatch) => { selectedMatch.value = match }
               :aria-current="cupTabState === 'groups_history' ? 'true' : undefined"
               class="rounded-full px-4 py-2 font-display text-sm font-bold uppercase tracking-[0.1em] transition-colors"
               :class="cupTabState === 'groups_history' ? 'bg-purple-500 text-white' : 'bg-surface-2 text-muted hover:text-fg'">
-              Faza Grupowa (Zakonczona)
+              Faza Grupowa (Zakończona)
             </button>
           </nav>
           <CupKnockout v-if="cupTabState === 'knockout'" :schedule="knockoutMatches"

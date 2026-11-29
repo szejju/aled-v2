@@ -23,6 +23,7 @@ const radar = computed(() => feed.radar.value.filter((match) => !hiddenRadar.val
 const excs = computed(() => feed.exceptions.value)
 const pAll = feed.all
 const summerRows = feed.summer
+const divisionZeroRows = feed.divisionZero
 const pLoad = computed(() => !feed.ready.value)
 const feedError = feed.error
 const { ids: appr, run: runAppr } = useBusyIds()
@@ -464,11 +465,11 @@ onMounted(() => {
   <!-- Row 1: Protokol + Zmiana Terminow -->
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 <div id="admin-protokol" class="admin-jump-target h-full min-w-0">
-  <AdminManualProtocol :matches="pAll" :loading="pLoad" :error="feedError" @reload="feed.start()" />
+  <AdminManualProtocol :matches="pAll" :division-zero-matches="divisionZeroRows" :loading="pLoad" :error="feedError" @reload="feed.start()" />
 </div>
 
 <div id="admin-terminy" class="admin-jump-target h-full min-w-0">
-  <AdminForceDate :matches="pAll" :summer-matches="summerRows" :loading="pLoad" :error="feedError" />
+  <AdminForceDate :matches="pAll" :summer-matches="summerRows" :division-zero-matches="divisionZeroRows" :loading="pLoad" :error="feedError" />
 </div>
 
   </div>
@@ -482,7 +483,7 @@ onMounted(() => {
     <div v-else class="space-y-4 max-h-[600px] overflow-y-auto pr-1">
       <div v-for="m in excs" :key="m.id" class="bg-surface-2 border border-line rounded-2xl p-5">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-          <span :class="['label rounded-full px-2.5 py-1 font-bold text-[10px] uppercase',m.sourcePath==='cup/schedule'?'bg-purple-500/15 text-purple-400':'bg-lime/15 text-lime']">{{ m.sourcePath==='cup/schedule'?'Puchar':'Liga' }}</span>
+          <span :class="['label rounded-full px-2.5 py-1 font-bold text-[10px] uppercase', m.sourcePath==='division0/schedule' ? 'bg-sky-500/15 text-sky-300' : m.sourcePath==='cup/schedule'?'bg-purple-500/15 text-purple-400':'bg-lime/15 text-lime']">{{ m.sourcePath==='division0/schedule' ? 'Dywizja 0' : m.sourcePath==='cup/schedule'?'Puchar':'Liga' }}</span>
           <span v-if="m.round!==undefined" class="text-xs text-muted font-bold uppercase">Runda {{ m.round }}</span>
           <span class="label rounded-full bg-orange-500/10 text-orange-400 px-2.5 py-1 text-[10px]">pending_exception</span>
         </div>

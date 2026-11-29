@@ -2,6 +2,7 @@
 import * as functions from 'firebase-functions';
 import { db } from '../database/connection.js';
 import { StatsEngine } from '../stats_engine/calculator';
+import { isDivisionZero } from '../league/divisionZero.js';
 import { collectOfficialLeagueMatches, sortLeagueTable } from '../league/table.js';
 
 /**
@@ -11,6 +12,9 @@ export const getDivisionTable = functions.https.onCall(async (request) => {
   const division = request.data?.division; // np. "DYWIZJA 1"
   if (!division) {
     throw new functions.https.HttpsError('invalid-argument', 'Musisz podać nazwę dywizji.');
+  }
+  if (isDivisionZero(division)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Tabela Dywizji 0 ma osobny odczyt.');
   }
 
   try {

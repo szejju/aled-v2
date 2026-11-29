@@ -8,6 +8,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
 import { verifyAdmin } from "./auth.js";
 import { officialResult, settleMatchAchievements } from "../league/playerAchievements.js";
+import { clearDivisionZeroPair, DIVISION_ZERO_SCHEDULE, isDivisionZero } from "../league/divisionZero.js";
 import { chosenWalkoverMargin, LEAGUE_WALKOVER_MARGINS, scoresForWinner } from "../league/walkover.js";
 
 /**
@@ -61,11 +62,13 @@ export const awardWalkover = onCall(
       throw new HttpsError("permission-denied", "Brak uprawnień.");
     }
 
-    const { matchKey, walkoverPlayerId, walkoverScore } = request.data as {
+    const { matchKey, walkoverPlayerId, walkoverScore, isDivisionZero: divisionZeroFlag } = request.data as {
       matchKey?: unknown;
       walkoverPlayerId?: unknown;
       walkoverScore?: unknown;
+      isDivisionZero?: unknown;
     };
+    const divisionZero = divisionZeroFlag === true;
 
     if (typeof matchKey !== "string" || matchKey === "" || typeof walkoverPlayerId !== "string" || walkoverPlayerId === "") {
       throw new HttpsError("invalid-argument", "Brak meczu albo gracza.");
@@ -75,10 +78,13 @@ export const awardWalkover = onCall(
       throw new HttpsError("invalid-argument", "Wybierz wynik walkovera: 6:0 albo 5:0.");
     }
 
-    const matchRef = db().ref(`schedule/${matchKey}`);
+    const matchRef = db().ref(`${divisionZero ? DIVISION_ZERO_SCHEDULE : "schedule"}/${matchKey}`);
     const snap = await matchRef.once("value");
     const match = snap.val() as Record<string, unknown> | null;
     if (!match) throw new HttpsError("not-found", "Mecz nie istnieje.");
+    if (divisionZero && match.div != null && match.div !== "" && !isDivisionZero(match.div)) {
+      throw new HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
+    }
     if (match.p1Id !== walkoverPlayerId && match.p2Id !== walkoverPlayerId) {
       throw new HttpsError("invalid-argument", "Wskaż gracza z tego meczu.");
     }
@@ -101,6 +107,14 @@ export const awardWalkover = onCall(
       p2Stats: null,
     });
 
+    if (divisionZero) {
+      try {
+        await clearDivisionZeroPair(db(), match);
+      } catch (pairError) {
+        console.error("[awardWalkover] Nie zdjęto blokady pary Dywizji 0.", pairError);
+      }
+    }
+
     try {
       const played = officialResult({
         matchId: matchKey,
@@ -110,7 +124,7 @@ export const awardWalkover = onCall(
         score2: scores.score2,
         isDoubleWO: false,
       });
-      if (played) await settleMatchAchievements(played);
+      if (played && !divisionZero) await settleMatchAchievements(played);
     } catch (archeologistError) {
       console.error(
         "[evaluatePlayerAchievements] Odznaki po walkowerze nie zostały zapisane.",

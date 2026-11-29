@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue'
 import { ref as dbRef, get } from 'firebase/database'
 import { getDatabaseClient } from '@/services/firebase'
 import type { Match } from '@/data/league'
+import { isDivisionZero } from '@/utils/divisions'
 import MatchOfTheDay from './MatchOfTheDay.vue'
 import PowerRanking from './PowerRanking.vue'
 import MatchList from './MatchList.vue'
@@ -31,7 +32,7 @@ onMounted(async () => {
     const db = getDatabaseClient()
     const snap = await get(dbRef(db, '/schedule'))
     const raw = snap.val() as Record<string, RtdbScheduleMatch> | null
-    allMatches.value = raw ? Object.values(raw) : []
+    allMatches.value = raw ? Object.values(raw).filter((match) => !isDivisionZero(match.div)) : []
   } catch (e) {
     console.warn('[LeagueCenter] Błąd pobierania terminarza:', e)
   }

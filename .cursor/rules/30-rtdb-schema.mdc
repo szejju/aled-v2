@@ -10,6 +10,7 @@ globs:
 
 ## KONWENCJA KLUCZY MECZÓW
 - Liga: `S{season}-{division}-R{round}-M{counter}` (np. `S4-DYWIZJA_1-R1-M1`)
+- Dywizja 0: `S{season}-D0-M{counter}` (np. `S4-D0-M1`) w `division0/schedule`, nie w `schedule`
 - Puchar Grupa: `{cupId}-G{group}-R{round}-M{counter}`
 - Puchar KO: `CUP-KO-R{round}-M{counter}`
 
@@ -20,4 +21,5 @@ globs:
 - `cup/` – `participants/`, `groups/`, `schedule/`, `bracket/`, `settings/`.
 - `settings/` – `adminEmails`, `leagueStructure/`, `rules/`, `socialStats/`, `scheduleDates` (`signupStart`, `signupEnd`, `signupLimit` gdzie 0 = bez limitu, `enrolledCount`, `enrolledSeason` — publiczny licznik zapisów na kolejny sezon).
 - `archive/season_{N}` – odseparowana instancja bazy archiwalnej (`archive-app`).
-- `summer_league/` – sandbox Ligi Lato (`settings/`, `participants/{uid}` z `uid`, `name`, `playerId` profilu, `schedule/`, `standings/`). Wyniki nie wchodzą do StatsEngine. Zapis tylko przez Cloud Functions. `schedule` jest publiczny, żeby ostatnie wyniki weszły na stronę główną. `settings.matchFormat` (`firstTo.target`, domyślnie 6 z remisem 5:5, albo `fixedSum.legs`) waliduje legi. Ścieżka meczu: propozycja terminu → akceptacja rywala → `submitSummerMatchResult` ze statusem `pending_result` → `approveSummerMatchResult` ustawia `played` i dopiero wtedy `recalculateSummerStandings` (3 pkt za wygraną legów, 1 za remis).   
+- `summer_league/` – sandbox Ligi Lato (`settings/`, `participants/{uid}` z `uid`, `name`, `playerId` profilu, `schedule/`, `standings/`). Wyniki nie wchodzą do StatsEngine. Zapis tylko przez Cloud Functions. `schedule` jest publiczny, żeby ostatnie wyniki weszły na stronę główną. `settings.matchFormat` (`firstTo.target`, domyślnie 6 z remisem 5:5, albo `fixedSum.legs`) waliduje legi. Ścieżka meczu: propozycja terminu → akceptacja rywala → `submitSummerMatchResult` ze statusem `pending_result` → `approveSummerMatchResult` ustawia `played` i dopiero wtedy `recalculateSummerStandings` (3 pkt za wygraną legów, 1 za remis).
+- `division0/` – zaplecze sezonu Głównej Ligi. Członkostwo to `players/{id}/div = "DYWIZJA 0"` (zapis z profilu, `joinDivisionZero`, po `verifyAvg` i `verifyCam` = `verified`). Mecze są w `division0/schedule` (publiczny odczyt, zapis tylko z Cloud Functions). `division0/openPairs` trzyma jedną otwartą parę. Odrzucenie terminu ustawia `cancelled` i zdejmuje parę. Zatwierdzony wynik zostaje w tej gałęzi: nie wchodzi do DPI, rankingu „Wszyscy”, strony głównej, kamieni milowych, epików ani Gali. Archiwizacja kopiuje `schedule` i tabelę do `archive/season_N/division0`, potem czyści węzeł. Promocja (`promoteFromDivisionZero`) przejmuje slot i bilans wycofanego gracza w `schedule`, a rozegrane mecze D0 zostawia na miejscu.   

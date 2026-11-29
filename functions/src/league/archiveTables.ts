@@ -54,7 +54,7 @@ function foldName(value: string): string {
 function cleanDiv(value: unknown): string {
   if (typeof value !== "string") return "";
   const text = value.trim().replace(/\s+/g, " ");
-  if (!text || /POCZEKALNIA/i.test(text)) return "";
+  if (!text || /POCZEKALNIA/i.test(text) || /^DYWIZJA 0(?:\s|$)/i.test(text) || text.toUpperCase() === "D0") return "";
   return text;
 }
 

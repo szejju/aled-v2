@@ -7,6 +7,7 @@
 import { HttpsError, onCall, type FunctionsErrorCode } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
 import * as admin from "firebase-admin";
+import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, divisionZeroPairKey, isDivisionZero } from "../league/divisionZero.js";
 import { parseLeagueStartMs, plausibleLocalTimestamp, roundCalendarBounds } from "../league/roundWindow.js";
 import { checkoutProblem, isLegalCupSetScore, parseAverage, shortLegMinimum } from "./protocolRules.js";
 
@@ -92,6 +93,8 @@ interface ProposalInput {
   timestamp?: number;
   isException?: boolean;
   exceptionReason?: string;
+  /** Dywizja 0 nie ma okna kolejki. Termin ma być w przyszłości. */
+  freeDate?: boolean;
 }
 
 /** Wspólna walidacja terminu dla propozycji i kontrpropozycji. */
@@ -112,6 +115,21 @@ async function proposalUpdate(
   }
 
   const reason = (exceptionReason ?? "").trim();
+  if (input.freeDate) {
+    if (agreedAt <= Date.now()) {
+      throw new Error("failed-precondition: Termin nie moze byc w przeszlosci.");
+    }
+    return {
+      proposedDate: date,
+      proposedTime: time,
+      proposedTimestamp: agreedAt,
+      proposerId: playerId,
+      proposedBy: playerId,
+      status: "proposed",
+      exceptionReason: null,
+      updatedAt: admin.database.ServerValue.TIMESTAMP,
+    };
+  }
   if (isException) {
     if (reason.length < 3) {
       throw new Error("invalid-argument: Podaj powod wyjatku.");
@@ -152,10 +170,11 @@ export const proposeMatchDate = onCall(
     const uid = request.auth?.uid;
     if (!uid) throw new Error("unauthenticated: Brak autoryzacji.");
 
-    const { matchId, date, time, timestamp, isException, exceptionReason, isCup } =
+    const { matchId, date, time, timestamp, isException, exceptionReason, isCup, isDivisionZero: divisionZeroFlag } =
       request.data as {
         matchId: string; date: string; time: string; timestamp?: number;
         isException?: boolean; exceptionReason?: string; isCup?: boolean;
+        isDivisionZero?: boolean;
       };
 
     if (!matchId || !date || !time) {
@@ -163,7 +182,8 @@ export const proposeMatchDate = onCall(
     }
 
     const dbRef = db();
-    const basePath = isCup ? "cup/schedule" : "schedule";
+    const divisionZero = divisionZeroFlag === true;
+    const basePath = divisionZero ? DIVISION_ZERO_SCHEDULE : isCup ? "cup/schedule" : "schedule";
 
     try {
       const playerId = (await ownPlayer(uid, authEmail(request))).id;
@@ -172,6 +192,9 @@ export const proposeMatchDate = onCall(
       const ms = await mr.once("value");
       if (!ms.exists()) throw new Error("not-found: Mecz nie znaleziony.");
       const match = ms.val();
+      if (divisionZero && !isDivisionZero(match?.div)) {
+        throw new Error("failed-precondition: To nie jest mecz Dywizji 0.");
+      }
 
       if (match.p1Id !== playerId && match.p2Id !== playerId) {
         throw new Error("permission-denied: Brak uprawnien.");
@@ -191,7 +214,7 @@ export const proposeMatchDate = onCall(
         throw new Error("failed-precondition: Ten mecz nie przyjmuje nowej propozycji terminu.");
       }
       const updates = await proposalUpdate(dbRef, playerId, match.round ?? match.roundNum, {
-        date, time, timestamp, isException, exceptionReason,
+        date, time, timestamp, isException, exceptionReason, freeDate: divisionZero,
       });
       await mr.update(updates);
 
@@ -214,7 +237,7 @@ export const respondToMatchDate = onCall(
     const uid = request.auth?.uid;
     if (!uid) throw new Error("unauthenticated: Brak autoryzacji.");
 
-    const { matchId, action, isCup, date, time, timestamp, isException, exceptionReason } = request.data as {
+    const { matchId, action, isCup, date, time, timestamp, isException, exceptionReason, isDivisionZero: divisionZeroFlag } = request.data as {
       matchId: string;
       action: "accept" | "reject" | "counter";
       isCup?: boolean;
@@ -223,6 +246,7 @@ export const respondToMatchDate = onCall(
       timestamp?: number;
       isException?: boolean;
       exceptionReason?: string;
+      isDivisionZero?: boolean;
     };
 
     if (!matchId || !["accept", "reject", "counter"].includes(action)) {
@@ -230,7 +254,8 @@ export const respondToMatchDate = onCall(
     }
 
     const dbRef = db();
-    const basePath = isCup ? "cup/schedule" : "schedule";
+    const divisionZero = divisionZeroFlag === true;
+    const basePath = divisionZero ? DIVISION_ZERO_SCHEDULE : isCup ? "cup/schedule" : "schedule";
 
     try {
       const playerId = (await ownPlayer(uid, authEmail(request))).id;
@@ -240,6 +265,9 @@ export const respondToMatchDate = onCall(
       const match = ms.val();
 
       if (!match) throw new Error("not-found: Mecz nie znaleziony.");
+      if (divisionZero && !isDivisionZero(match.div)) {
+        throw new Error("failed-precondition: To nie jest mecz Dywizji 0.");
+      }
       if (match.p1Id !== playerId && match.p2Id !== playerId) {
         throw new Error("permission-denied: Brak uprawnien.");
       }
@@ -262,7 +290,7 @@ export const respondToMatchDate = onCall(
           throw new Error("invalid-argument: Podaj date i godzine kontrpropozycji.");
         }
         const updates = await proposalUpdate(dbRef, playerId, match.round ?? match.roundNum, {
-          date, time, timestamp, isException, exceptionReason,
+          date, time, timestamp, isException, exceptionReason, freeDate: divisionZero,
         });
         const nextStamp = updates.proposedTimestamp;
         const currentStamp = typeof match.proposedTimestamp === "number" ? match.proposedTimestamp : Number.NaN;
@@ -282,6 +310,23 @@ export const respondToMatchDate = onCall(
             ? "Kontrpropozycja wyslana do admina."
             : "Kontrpropozycja wyslana do rywala.",
         };
+      }
+
+      if (divisionZero) {
+        const left = typeof match.p1Id === "string" ? match.p1Id : "";
+        const right = typeof match.p2Id === "string" ? match.p2Id : "";
+        const updates: Record<string, unknown> = {
+          [`${basePath}/${matchId}/status`]: "cancelled",
+          [`${basePath}/${matchId}/proposedDate`]: null,
+          [`${basePath}/${matchId}/proposedTime`]: null,
+          [`${basePath}/${matchId}/proposedTimestamp`]: null,
+          [`${basePath}/${matchId}/proposerId`]: null,
+          [`${basePath}/${matchId}/proposedBy`]: null,
+          [`${basePath}/${matchId}/updatedAt`]: admin.database.ServerValue.TIMESTAMP,
+        };
+        if (left && right) updates[`${DIVISION_ZERO_PAIRS}/${divisionZeroPairKey(left, right)}`] = null;
+        await dbRef.ref().update(updates);
+        return { success: true, message: "Spotkanie anulowane." };
       }
 
       await mr.update({
@@ -372,29 +417,36 @@ export const submitMatchResult = onCall(
     if (!uid) throw new Error("unauthenticated: Brak autoryzacji.");
 
     const {
-      matchId, isCup, score1, score2,
+      matchId, isCup: cupFlag, isDivisionZero: divisionZeroFlag, score1, score2,
       legs1, legs2, p1Stats, p2Stats,
       screenUrl1, screenUrl2,
     } = request.data as {
-      matchId: string; isCup?: boolean;
+      matchId: string; isCup?: boolean; isDivisionZero?: boolean;
       score1: number; score2: number;
       legs1?: number; legs2?: number;
       p1Stats?: Record<string, unknown>; p2Stats?: Record<string, unknown>;
       screenUrl1: string; screenUrl2?: string;
     };
+    const divisionZero = divisionZeroFlag === true;
+    const isCup = !divisionZero && cupFlag === true;
 
     if (!matchId) {
       throw new Error("invalid-argument: Brak identyfikatora meczu.");
     }
 
     const dbRef = db();
-    const path = isCup ? `cup/schedule/${matchId}` : `schedule/${matchId}`;
+    const path = divisionZero
+      ? `${DIVISION_ZERO_SCHEDULE}/${matchId}`
+      : isCup ? `cup/schedule/${matchId}` : `schedule/${matchId}`;
 
     try {
       // 1. Weryfikacja istnienia meczu
       const matchSnap = await dbRef.ref(path).once("value");
       const match = matchSnap.val();
       if (!match) throw new Error("not-found: Mecz nie istnieje.");
+      if (divisionZero && !isDivisionZero(match.div)) {
+        throw new Error("failed-precondition: To nie jest mecz Dywizji 0.");
+      }
 
       // 2. Weryfikacja gracza
       const playerId = (await ownPlayer(uid, authEmail(request))).id;

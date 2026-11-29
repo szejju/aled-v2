@@ -91,13 +91,22 @@ watch(summerSettings.ready, (ready) => {
   draftsReady.value = true
 })
 
+function draftSettings(): ManageSummerLeagueSettingsPayload {
+  const seasonName = seasonDraft.value.trim()
+  const rawLimit = limitDraft.value
+  const payload: ManageSummerLeagueSettingsPayload = {}
+  if (seasonName) payload.seasonName = seasonName
+  if (rawLimit !== '' && Number.isInteger(rawLimit) && rawLimit >= 1) payload.playersLimit = rawLimit
+  return payload
+}
+
 async function saveSummerSettings(payload: ManageSummerLeagueSettingsPayload) {
   if (sumStatusLoad.value) return
   sumStatusLoad.value = true
   sumStatusMsg.value = ''
   sumStatusOk.value = false
   try {
-    const result = await manageSummerLeagueSettings(payload)
+    const result = await manageSummerLeagueSettings({ ...draftSettings(), ...payload })
     sumStatusOk.value = result.success
     sumStatusMsg.value = result.message
   } catch (err: unknown) {

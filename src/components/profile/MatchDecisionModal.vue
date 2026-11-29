@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import EuroCalendar from '@/components/profile/EuroCalendar.vue'
+import Time24Input from '@/components/ui/Time24Input.vue'
 import {
   europeanToIso,
   formatWarsawDate,
@@ -19,6 +20,8 @@ interface Props {
   round?: string
   leagueStart?: string | null
   submitting?: boolean
+  /** Dywizja 0: termin w przyszłości, odrzucenie kasuje spotkanie. */
+  freeDate?: boolean
 }
 interface CounterPayload {
   matchId: string
@@ -29,12 +32,13 @@ interface CounterPayload {
   timestamp: number
   isException: boolean
   exceptionReason?: string
+  isDivisionZero?: boolean
 }
 interface Emits {
   (e: 'close'): void
-  (e: 'decide', data: { matchId: string; action: 'accept'; isCup: boolean } | CounterPayload): void
+  (e: 'decide', data: { matchId: string; action: 'accept' | 'reject'; isCup: boolean; isDivisionZero?: boolean } | CounterPayload): void
 }
-const props = withDefaults(defineProps<Props>(), { submitting: false, leagueStart: null })
+const props = withDefaults(defineProps<Props>(), { submitting: false, leagueStart: null, freeDate: false })
 const emit = defineEmits<Emits>()
 
 const step = ref<'review' | 'counter'>('review')
@@ -62,6 +66,7 @@ const roundNumber = computed(() => {
 })
 
 const contextLabel = computed(() => {
+  if (props.freeDate) return 'Dywizja 0'
   const kind = props.isCup ? 'Puchar' : 'Liga'
   if (roundNumber.value != null) return `${kind} · Kolejka ${roundNumber.value}`
   if (props.round?.trim()) return `${kind} · ${props.round.trim()}`
@@ -77,7 +82,15 @@ const windowClosed = computed(() => windowMs.value != null && windowMs.value.end
 
 const instant = computed(() => (isoDate.value ? localProposalInstant(isoDate.value, time.value) : null))
 
+function zeroScope(): { isDivisionZero: true } | Record<string, never> {
+  return props.freeDate ? { isDivisionZero: true } : {}
+}
+
 const inWindow = computed(() => {
+  if (props.freeDate) {
+    const stamp = instant.value
+    return Boolean(isoDate.value && stamp != null && stamp > Date.now())
+  }
   const stamp = instant.value
   const slot = windowMs.value
   if (!isoDate.value || stamp == null || !slot) return false
@@ -87,6 +100,7 @@ const inWindow = computed(() => {
 })
 
 const calendarMin = computed(() => {
+  if (props.freeDate) return formatWarsawDate(Date.now())
   if (isException.value || !windowMs.value) return undefined
   const first = formatWarsawDate(windowMs.value.start)
   const today = formatWarsawDate(Date.now())
@@ -107,6 +121,7 @@ const windowLabel = computed(() => {
 })
 
 const hint = computed(() => {
+  if (props.freeDate) return 'Termin musi być w przyszłości. Odrzucenie kasuje to spotkanie.'
   if (roundNumber.value == null) return 'Ten mecz nie ma numeru kolejki. Nowy termin przejdzie tylko jako wyjątek do admina.'
   if (!windowMs.value) return 'Brak daty startu ligi. Zwykły termin jest zablokowany — zgłoś wyjątek.'
   if (windowClosed.value) return 'Okno tej kolejki już minęło. Nowy termin tylko jako wyjątek do admina.'
@@ -126,12 +141,18 @@ const canCounter = computed(() => {
 const counterLabel = computed(() => (isException.value ? 'Wyślij do admina' : 'Wyślij kontrpropozycję'))
 
 watch(windowClosed, (closed) => {
+  if (props.freeDate) return
   if (closed) isException.value = true
 }, { immediate: true })
 
 function handleAccept() {
   if (props.submitting) return
-  emit('decide', { matchId: props.matchId, action: 'accept', isCup: props.isCup })
+  emit('decide', { matchId: props.matchId, action: 'accept', isCup: props.isCup, ...zeroScope() })
+}
+
+function handleReject() {
+  if (props.submitting) return
+  emit('decide', { matchId: props.matchId, action: 'reject', isCup: props.isCup, ...zeroScope() })
 }
 
 function openCounter() {
@@ -155,8 +176,9 @@ function handleCounter() {
     date,
     time: time.value,
     timestamp: stamp,
-    isException: isException.value,
-    exceptionReason: isException.value ? exceptionReason.value.trim() : undefined,
+    isException: props.freeDate ? false : isException.value,
+    exceptionReason: !props.freeDate && isException.value ? exceptionReason.value.trim() : undefined,
+    ...zeroScope(),
   })
 }
 
@@ -239,12 +261,21 @@ onUnmounted(() => {
                   Akceptuj termin
                 </button>
                 <button
+                  v-if="freeDate"
                   type="button"
-                  class="w-full rounded-xl bg-surface-2 px-4 py-3 font-display font-extrabold uppercase tracking-wide text-danger transition hover:bg-danger/10 disabled:opacity-40"
+                  class="w-full rounded-xl bg-surface-2 px-4 py-3 font-display font-extrabold uppercase tracking-wide text-fg transition hover:bg-surface disabled:opacity-40"
                   :disabled="submitting"
                   @click="openCounter"
                 >
-                  Odrzuć
+                  Inny termin
+                </button>
+                <button
+                  type="button"
+                  class="w-full rounded-xl bg-surface-2 px-4 py-3 font-display font-extrabold uppercase tracking-wide text-danger transition hover:bg-danger/10 disabled:opacity-40"
+                  :disabled="submitting"
+                  @click="freeDate ? handleReject() : openCounter()"
+                >
+                  {{ freeDate ? 'Odrzuć spotkanie' : 'Odrzuć' }}
                 </button>
                 <button
                   type="button"
@@ -278,7 +309,7 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <label class="mt-6 block">
+              <label v-if="!freeDate" class="mt-6 block">
                 <span class="label text-muted">Godzina</span>
                 <input
                   v-model="time"
@@ -286,13 +317,17 @@ onUnmounted(() => {
                   class="mt-2 w-full rounded-xl border border-line bg-surface-2 px-4 py-3 font-display text-base font-extrabold tabular-nums text-fg focus:border-lime focus:outline-none"
                 />
               </label>
+              <div v-else class="mt-6">
+                <span class="label text-muted">Godzina</span>
+                <Time24Input v-model="time" class="mt-2" />
+              </div>
 
               <p v-if="sameSlot" class="mt-4 text-sm text-danger">To ten sam termin. Wybierz inny dzień albo inną godzinę.</p>
-              <p v-else-if="isoDate && time && !isException && !inWindow" class="mt-4 text-sm text-danger">
+              <p v-else-if="!freeDate && isoDate && time && !isException && !inWindow" class="mt-4 text-sm text-danger">
                 Ta data jest poza oknem kolejki albo już minęła. Zaznacz wyjątek i podaj powód.
               </p>
 
-              <label class="mt-6 flex items-start gap-3 rounded-2xl bg-surface-2 p-4" :class="windowClosed ? 'opacity-80' : 'cursor-pointer'">
+              <label v-if="!freeDate" class="mt-6 flex items-start gap-3 rounded-2xl bg-surface-2 p-4" :class="windowClosed ? 'opacity-80' : 'cursor-pointer'">
                 <input v-model="isException" type="checkbox" :disabled="windowClosed" class="mt-1 size-4 rounded border-line bg-surface text-lime focus:ring-lime" />
                 <div>
                   <span class="text-sm font-semibold text-fg">Zgłoś jako wyjątek</span>

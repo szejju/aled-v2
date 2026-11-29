@@ -33,6 +33,7 @@ import {
   type CurrentMatchData,
 } from "./archeologist.js";
 import { awardReconstructedSeasonTrophies } from "./ceremony.js";
+import { isDivisionZero } from "./divisionZero.js";
 
 export type { CurrentMatchData };
 
@@ -116,6 +117,7 @@ export function officialResult(input: OfficialResultInput): CurrentMatchData | n
     isDoubleWO: input.isDoubleWO === true || raw.isDoubleWO === true,
     isCup: input.isCup === true,
     isBarrage: isBarrageRecord(raw),
+    isDivisionZero: isDivisionZero(raw.div),
     status: "played",
     alreadyOfficial: isAwardableStatus(statusBefore),
   };
@@ -146,7 +148,7 @@ export async function evaluatePlayerAchievements(
   try {
     if (!safeId || !isAwardableStatus(currentMatchData.status)) return;
     if (currentMatchData.p1Id !== safeId && currentMatchData.p2Id !== safeId) return;
-    if (currentMatchData.isBarrage) return;
+    if (currentMatchData.isBarrage || currentMatchData.isDivisionZero) return;
 
     const match = toAchievementMatch(currentMatchData);
     const delta = deltaForResult(match, safeId, currentMatchData.alreadyOfficial);

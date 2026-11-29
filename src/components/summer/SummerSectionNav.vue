@@ -35,12 +35,13 @@ watch(
   { immediate: true },
 )
 
-const idle = 'rounded-full bg-stone-950/10 px-4 py-2 text-xs font-bold uppercase tracking-[0.12em] text-fg hover:bg-amber-500/20'
-const active = 'rounded-full bg-amber-500 px-4 py-2 text-xs font-bold uppercase tracking-[0.12em] text-stone-950'
+const pill = 'rounded-full px-4 py-2 font-display text-sm font-bold uppercase tracking-[0.1em] transition-colors'
+const idle = `${pill} bg-surface-2 text-muted hover:text-fg`
+const active = `${pill} bg-amber-500 text-gray-900`
 </script>
 
 <template>
-  <nav aria-label="Sekcje Ligi Lato" class="mt-6 flex flex-wrap gap-2">
+  <nav aria-label="Sekcje Ligi Lato" class="flex flex-wrap items-center gap-2">
     <RouterLink
       v-if="showSignup"
       to="/lato"

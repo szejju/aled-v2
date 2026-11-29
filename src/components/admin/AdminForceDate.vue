@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { ScheduleRow } from '@/composables/useScheduleFeed'
+import Time24Input from '@/components/ui/Time24Input.vue'
 import { forceMatchDateAdmin } from '@/services/api'
 import { errorText } from '@/utils/errorText'
 import { extractDivisionNumber, isBarrageDivision } from '@/utils/divisions'
@@ -9,11 +10,12 @@ import AdminSectionCard from './shared/AdminSectionCard.vue'
 const props = defineProps<{
   matches: ScheduleRow[]
   summerMatches: ScheduleRow[]
+  divisionZeroMatches: ScheduleRow[]
   loading: boolean
   error: string
 }>()
 
-type Scope = 'league' | 'cup' | 'summer'
+type Scope = 'league' | 'cup' | 'summer' | 'division0'
 type CupPhase = 'groups' | 'knockout'
 
 const scope = ref<Scope>('league')
@@ -137,6 +139,7 @@ const rounds = computed(() => {
 })
 
 const filtered = computed(() => {
+  if (scope.value === 'division0') return props.divisionZeroMatches
   if (round.value === '' && !picksKnockout.value) return []
   if (scope.value === 'league') {
     if (!division.value || round.value === '') return []
@@ -172,6 +175,7 @@ const scopeEmpty = computed(() => {
   if (props.loading) return false
   if (scope.value === 'league') return leagueRows.value.length === 0
   if (scope.value === 'cup') return cupRows.value.length === 0
+  if (scope.value === 'division0') return props.divisionZeroMatches.length === 0
   return props.summerMatches.length === 0
 })
 
@@ -179,11 +183,13 @@ const scopeHint = computed(() => {
   if (props.loading) {
     if (scope.value === 'cup') return 'Wczytywanie terminarza pucharu…'
     if (scope.value === 'summer') return 'Wczytywanie terminarza Ligi Lato…'
+    if (scope.value === 'division0') return 'Wczytywanie terminarza Dywizji 0…'
     return 'Wczytywanie terminarza ligi…'
   }
   if (scope.value === 'cup' && cupRows.value.length === 0) return 'Brak meczów w terminarzu pucharu.'
   if (scope.value === 'summer' && props.summerMatches.length === 0) return 'Brak meczów Ligi Lato.'
   if (scope.value === 'league' && leagueRows.value.length === 0) return 'Brak meczów w terminarzu ligowym.'
+  if (scope.value === 'division0' && props.divisionZeroMatches.length === 0) return 'Brak meczów Dywizji 0.'
   return ''
 })
 
@@ -321,13 +327,14 @@ async function save() {
 <template>
   <AdminSectionCard class="h-full w-full" title="Ręczna zmiana terminów" dot-color="bg-purple-500">
     <p class="mb-4 text-xs text-muted">
-      Nadpisz termin meczu. W lidze wybierz dywizję razem z grupą, w pucharze i Lidze Lato wybierz grupę, potem kolejkę i mecz.
+      Nadpisz termin meczu. W lidze wybierz dywizję razem z grupą, w pucharze i Lidze Lato wybierz grupę, potem kolejkę i mecz. W Dywizji 0 wybierz spotkanie.
     </p>
 
-    <div class="mb-4 grid grid-cols-3 gap-2">
+    <div class="mb-4 grid grid-cols-2 gap-2">
       <button type="button" :class="tabClass(scope === 'league', 'bg-purple-600')" @click="setScope('league')">Liga</button>
       <button type="button" :class="tabClass(scope === 'cup', 'bg-purple-600')" @click="setScope('cup')">Puchar Ligi</button>
       <button type="button" :class="tabClass(scope === 'summer', 'bg-teal-600')" @click="setScope('summer')">Liga Lato</button>
+      <button type="button" :class="tabClass(scope === 'division0', 'bg-sky-500')" @click="setScope('division0')">Dywizja 0</button>
     </div>
 
     <p v-if="error" class="mb-3 text-sm font-bold text-red-400">{{ error }}</p>
@@ -369,7 +376,7 @@ async function save() {
         </select>
       </div>
 
-      <div v-else>
+      <div v-else-if="scope !== 'division0'">
         <label class="label mb-1 block text-muted" for="force-round">Kolejka</label>
         <select id="force-round" v-model="round" class="field" :disabled="!roundReady" @change="onRound">
           <option value="">Wybierz kolejkę</option>
@@ -395,8 +402,8 @@ async function save() {
           <input id="force-date" v-model="date" type="date" :disabled="!matchId" class="field disabled:opacity-50" />
         </div>
         <div>
-          <label class="label mb-1 block text-muted" for="force-time">Godzina</label>
-          <input id="force-time" v-model="time" type="time" :disabled="!matchId" class="field disabled:opacity-50" />
+          <span class="label mb-1 block text-muted">Godzina</span>
+          <Time24Input v-model="time" :disabled="!matchId" />
         </div>
       </div>
 

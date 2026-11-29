@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { getPlayersList, type PlayerListItem } from '@/services/api'
 import { publicSurnameLabel } from '@/utils/playerName'
+import { isDivisionZero } from '@/utils/divisions'
 
 interface RankingEntry {
   position: number
@@ -25,7 +26,7 @@ onMounted(async () => {
 
 const top10 = computed<RankingEntry[]>(() =>
   [...players.value]
-    .filter((p) => (p.stats?.dpi ?? 0) > 0)
+    .filter((p) => !isDivisionZero(p.div) && (p.stats?.dpi ?? 0) > 0)
     .sort((a, b) => (b.stats?.dpi ?? 0) - (a.stats?.dpi ?? 0))
     .slice(0, 10)
     .map((p, i) => ({

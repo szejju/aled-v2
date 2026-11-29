@@ -55,6 +55,8 @@ export interface CurrentMatchData {
   isDoubleWO: boolean;
   isCup: boolean;
   isBarrage: boolean;
+  /** Mecz Dywizji 0 nie rusza kamieni ani epików. */
+  isDivisionZero?: boolean;
   status: "played" | "approved";
   /** Mecz był już played/approved przed tym zapisem. Drugi zapis nie podbija liczników. */
   alreadyOfficial: boolean;

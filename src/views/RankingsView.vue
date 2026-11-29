@@ -4,6 +4,7 @@ import { ref as dbRef, get } from 'firebase/database'
 import { getAuthClient, getDatabaseClient } from '@/services/firebase'
 import PlayerCardModal from '@/components/player/PlayerCardModal.vue'
 import { officialLeagueStats } from '@/utils/leagueDpi'
+import { isDivisionZero } from '@/utils/divisions'
 import { publicStoredName, publicSurnameLabel } from '@/utils/playerName'
 
 /**
@@ -19,7 +20,7 @@ import { publicStoredName, publicSurnameLabel } from '@/utils/playerName'
  * ------------------------------------------------------------------ */
 
 /** Identyfikator zakładki: „ALL”, „CUP”, „SUMMER” albo id dywizji. */
-type TabId = 'ALL' | 'CUP' | 'SUMMER' | string
+type TabId = 'ALL' | 'CUP' | 'SUMMER' | 'D0' | string
 
 /** Surowy rekord meczu (liga lub puchar). */
 interface RawMatch {
@@ -169,6 +170,7 @@ const summerScheduleData = ref<Record<string, RawMatch>>({})
 const summerPlayers = ref<Player[]>([])
 /** Odczyt /summer_league wymaga logowania. Gość widzi zakładkę, ale bez liczb. */
 const summerLocked = ref(false)
+const zeroScheduleData = ref<Record<string, RawMatch>>({})
 const divisions = ref<DivisionTab[]>([])
 
 onMounted(async () => {
@@ -215,11 +217,18 @@ onMounted(async () => {
     const structure = (structureSnap.val() || {}) as Record<string, { name?: string }>
     const divTabs: DivisionTab[] = []
     for (const [key, val] of Object.entries(structure)) {
-      if (val && typeof val === 'object' && !/poczekalnia/i.test(key)) {
+      if (val && typeof val === 'object' && key !== '0' && !/poczekalnia/i.test(key) && !isDivisionZero(key)) {
         divTabs.push({ id: key, label: val.name || key })
       }
     }
     if (divTabs.length > 0) divisions.value = divTabs
+    try {
+      const zeroSnap = await get(dbRef(db, '/division0/schedule'))
+      zeroScheduleData.value = (zeroSnap.val() || {}) as Record<string, RawMatch>
+    } catch (zeroError: unknown) {
+      console.warn('[RankingsView] Dywizja 0:', zeroError)
+      zeroScheduleData.value = {}
+    }
   } catch (e: any) {
     error.value = e.message || 'Błąd pobierania danych'
   } finally {
@@ -237,16 +246,19 @@ const activeGroup = ref<string | null>(null)
 const isAllActive = computed(() => activeTab.value === 'ALL')
 const isCupActive = computed(() => activeTab.value === 'CUP')
 const isSummerActive = computed(() => activeTab.value === 'SUMMER')
+const isZeroActive = computed(() => activeTab.value === 'D0')
 
 const themeAccentText = computed(() => {
   if (isCupActive.value) return 'text-purple-400'
   if (isSummerActive.value) return 'text-amber-400'
+  if (isZeroActive.value) return 'text-sky-400'
   return 'text-accent'
 })
 
 const scopeEyebrow = computed(() => {
   if (isCupActive.value) return 'Puchar Ligi'
   if (isSummerActive.value) return 'Liga Lato'
+  if (isZeroActive.value) return 'Dywizja 0'
   return 'Statystyki ligowe'
 })
 
@@ -337,6 +349,14 @@ const statsMap = computed<Record<string, PlayerStats>>(() => {
       processPlayer(left, surnameFirst(m.p2Name || ''), m.p1Stats as Record<string, unknown> | undefined)
       processPlayer(right, surnameFirst(m.p1Name || ''), m.p2Stats as Record<string, unknown> | undefined)
     }
+  } else if (isZeroActive.value) {
+    for (const match of Object.values(zeroScheduleData.value) as RawMatch[]) {
+      const status = String(match.status ?? '').trim().toLowerCase()
+      if (status !== 'played' && status !== 'approved') continue
+      if (!match.p1Stats && !match.p2Stats) continue
+      processPlayer(match.p1Id || '', match.p2Name || '', match.p1Stats as Record<string, unknown> | undefined)
+      processPlayer(match.p2Id || '', match.p1Name || '', match.p2Stats as Record<string, unknown> | undefined)
+    }
   } else if (isCupActive.value) {
     const cupMatches = Object.values(cupScheduleData.value) as RawMatch[]
     for (const m of cupMatches) {
@@ -348,6 +368,7 @@ const statsMap = computed<Record<string, PlayerStats>>(() => {
     const scope = activeScope.value
     const leagueMatches = Object.values(scheduleData.value) as RawMatch[]
     for (const m of leagueMatches) {
+      if (isDivisionZero(m.div)) continue
       if (!m.p1Stats && !m.p2Stats) continue
       if (scope !== 'ALL') {
         const mDiv = (m.div || '').toUpperCase()
@@ -380,7 +401,7 @@ const statsMap = computed<Record<string, PlayerStats>>(() => {
       max: s.totalMax,
       hf: s.bestFinish,
       sl: s.bestShort < 999 ? s.bestShort : 0,
-      dpi: leagueEngine.value[id]?.dpi ?? 0,
+      dpi: isZeroActive.value || isCupActive.value || isSummerActive.value ? 0 : (leagueEngine.value[id]?.dpi ?? 0),
       doublesPct: Math.round(doublesPct * 10) / 10,
     }
   }
@@ -405,7 +426,9 @@ const formatDivisionLabel = (player: Player): string => {
 
 const divisionPlayers = computed<Player[]>(() => {
   const scope = activeScope.value
-  if (scope === 'ALL' || scope === 'CUP') return allPlayers.value
+  if (scope === 'D0') return allPlayers.value.filter((player) => isDivisionZero(player.div))
+  if (scope === 'CUP') return allPlayers.value
+  if (scope === 'ALL') return allPlayers.value.filter((player) => !isDivisionZero(player.div))
   if (scope === 'SUMMER') return summerPlayers.value
   // Dopasuj graczy do konkretnej dywizji (z opcjonalną grupą)
   return allPlayers.value.filter((p) => {
@@ -476,7 +499,7 @@ const rankingLists = computed<RankingList[]>(() => [
 ])
 
 const visibleLists = computed<RankingList[]>(() =>
-  rankingLists.value.filter((list) => list.id !== 'dpi' || (!isCupActive.value && !isSummerActive.value)),
+  rankingLists.value.filter((list) => list.id !== 'dpi' || (!isCupActive.value && !isSummerActive.value && !isZeroActive.value)),
 )
 
 /** Od md pierwszy rząd ma 3 kafle, drugi 4. Bez Power Rankingu zostają dwa rzędy po 3. */
@@ -511,7 +534,7 @@ const mainDivisions = computed<{ id: string; label: string }[]>(() => {
   const nums = new Set<string>()
   divisions.value.forEach((d) => {
     const n = extractDivNumber(d.id)
-    if (n) nums.add(n)
+    if (n && n !== '0') nums.add(n)
   })
   return [...nums].sort((a, b) => parseInt(a) - parseInt(b)).map((n) => ({
     id: n,
@@ -570,6 +593,7 @@ const activeScope = computed<TabId>(() => {
   if (isAllActive.value) return 'ALL'
   if (isCupActive.value) return 'CUP'
   if (isSummerActive.value) return 'SUMMER'
+  if (isZeroActive.value) return 'D0'
   return resolvedDivisionId.value
 })
 
@@ -581,6 +605,7 @@ const tabOptions = computed<DivisionTab[]>(() => {
   mainDivisions.value.forEach((d) => {
     tabs.push({ id: d.id, label: d.label })
   })
+  tabs.push({ id: 'D0', label: 'Dywizja 0' })
   tabs.push({ id: 'CUP', label: '🏆 Puchar Ligi' })
   tabs.push({ id: 'SUMMER', label: '☀️ Liga Lato' })
   return tabs
@@ -591,11 +616,12 @@ const tabButtonClass = (tab: TabId): string => {
   if (!isActive) return 'bg-surface-2 text-muted hover:text-fg'
   if (tab === 'CUP') return 'bg-purple-600 text-white'
   if (tab === 'SUMMER') return 'bg-amber-400 text-on-lime'
+  if (tab === 'D0') return 'bg-sky-500 text-white'
   return 'bg-lime text-on-lime'
 }
 
 const setFilter = (div: TabId) => {
-  if (div === 'ALL' || div === 'CUP' || div === 'SUMMER') {
+  if (div === 'ALL' || div === 'CUP' || div === 'SUMMER' || div === 'D0') {
     activeTab.value = div
     selectedDivision.value = ''
     activeGroup.value = null
@@ -671,11 +697,7 @@ const openPlayerModal = (id: string) => {
           Ranking<span class="text-glow" :class="themeAccentText">i</span>
         </h1>
       </div>
-      <p class="max-w-sm text-sm leading-relaxed text-muted">
-        Top 10 najlepszych wyników w każdej kategorii. Przełącz zakres, aby porównać
-        ligę, Puchar Ligi i Ligę Lato albo zawęzić wyniki do wybranej grupy.
-      </p>
-    </header>
+         </header>
 
     <!-- Zakładki zakresu: pierwszy rząd – Dywizje główne -->
     <nav aria-label="Wybór dywizji" class="flex flex-wrap items-center gap-2">
@@ -690,6 +712,7 @@ const openPlayerModal = (id: string) => {
         @click="setFilter(tab.id)"
       >
         <template v-if="tab.id === 'ALL'">Wszyscy</template>
+        <template v-else-if="tab.id === 'D0'">Dywizja 0</template>
         <template v-else-if="tab.id === 'CUP'">🏆 Puchar Ligi</template>
         <template v-else-if="tab.id === 'SUMMER'">☀️ Liga Lato</template>
         <template v-else>Dywizja {{ tab.label.replace('D', '') }}</template>

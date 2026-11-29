@@ -11,6 +11,15 @@ export function officialLeagueStats(players: readonly Player[], schedule: unknow
   return StatsEngine.calculateAllStats([...players], collectOfficialLeagueMatches(schedule))
 }
 
+/** Średnia z tabeli Dywizji 0: ten sam koszyk i ten sam silnik co `getDivisionZeroTable`. */
+export function officialDivisionZeroStats(players: readonly Player[], schedule: unknown) {
+  return StatsEngine.calculateAllStats(
+    [...players],
+    collectOfficialLeagueMatches(schedule, 'division0'),
+    'division0',
+  )
+}
+
 const OFFICIAL_CUP_STATUSES = new Set(['played', 'approved'])
 
 function asRecord(value: unknown): Record<string, unknown> | null {

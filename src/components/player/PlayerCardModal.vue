@@ -56,6 +56,8 @@ interface Player {
   checkout?: number
   short?: number
   max?: number
+  /** Link lub nick profilu Dartcounter. Puste pole dociąga modal z `players/{id}`. */
+  dartcounter?: string
   history?: unknown[]
   /** Podgląd bez odczytu terminarza. W widokach serię liczy silnik z meczów oficjalnych. */
   series?: SeasonStatPoint[]
@@ -101,6 +103,7 @@ const tableRows = ref<DivisionRow[]>([])
 const tableLoading = ref(false)
 const tableError = ref('')
 const avatarBroken = ref(false)
+const dartcounterRaw = ref('')
 const panelRef = ref<HTMLElement | null>(null)
 const chartRef = ref<HTMLElement | null>(null)
 
@@ -108,6 +111,7 @@ const isVisible = computed(() => !!props.player)
 
 let loadTicket = 0
 let tableTicket = 0
+let dartcounterTicket = 0
 
 const handleClose = () => {
   emit('close')
@@ -138,8 +142,45 @@ function showTable() {
 function onPanelClick(event: MouseEvent) {
   const target = event.target
   if (!(target instanceof Element)) return
-  if (target.closest('[data-stat]') || target.closest('[data-close]')) return
+  if (target.closest('[data-stat]') || target.closest('[data-close]') || target.closest('[data-external]')) return
   showTable()
+}
+
+/** Link z profilu albo nick składany w adres profilu Dartcounter. */
+function dartcounterProfileUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed || /[\s<>]/.test(trimmed)) return ''
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  if (/^\/\//.test(trimmed)) return `https:${trimmed}`
+  if (/dartcounter\./i.test(trimmed)) return `https://${trimmed}`
+  if (/^[a-z0-9._~-]+$/i.test(trimmed)) {
+    return `https://dartcounter.com/de/profile/${encodeURIComponent(trimmed)}`
+  }
+  return ''
+}
+
+async function loadDartcounter(player: Player) {
+  const ticket = ++dartcounterTicket
+  const inline = typeof player.dartcounter === 'string' ? player.dartcounter.trim() : ''
+  if (inline) {
+    dartcounterRaw.value = inline
+    return
+  }
+
+  dartcounterRaw.value = ''
+  const id = player.id?.trim()
+  if (!id) return
+
+  try {
+    const snap = await get(dbRef(getDatabaseClient(), `players/${id}/dartcounter`))
+    if (ticket !== dartcounterTicket) return
+    const value = snap.val()
+    dartcounterRaw.value = typeof value === 'string' ? value.trim() : ''
+  } catch (error: unknown) {
+    if (ticket !== dartcounterTicket) return
+    console.error('[PlayerCardModal] dartcounter:', error)
+    dartcounterRaw.value = ''
+  }
 }
 
 async function loadSeries(player: Player) {
@@ -241,17 +282,20 @@ watch(
     if (!player) {
       loadTicket += 1
       tableTicket += 1
+      dartcounterTicket += 1
       series.value = []
       seriesLoading.value = false
       seriesError.value = ''
       tableRows.value = []
       tableLoading.value = false
       tableError.value = ''
+      dartcounterRaw.value = ''
       activeStat.value = null
       return
     }
     void loadSeries(player)
     void loadTable(player)
+    void loadDartcounter(player)
   },
   { immediate: true },
 )
@@ -271,6 +315,7 @@ onMounted(() => {
 onUnmounted(() => {
   loadTicket += 1
   tableTicket += 1
+  dartcounterTicket += 1
   document.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = ''
 })
@@ -315,11 +360,20 @@ const avatarUrl = computed(() => {
   return typeof url === 'string' && url.trim() ? url.trim() : ''
 })
 
+const dartcounterUrl = computed(() => dartcounterProfileUrl(dartcounterRaw.value))
+
 const dpiLabel = computed(() => (props.player?.st?.dpi ?? 0).toFixed(2))
 const avgLabel = computed(() => (props.player?.st?.realAvg ?? 0).toFixed(2))
+/** Procent z tabeli, a gdy lista go nie podała — z ostatniego punktu sezonu (ten sam silnik). */
+const doublesPctValue = computed(() => {
+  const fromPlayer = props.player?.st?.doublesPct
+  if (typeof fromPlayer === 'number' && fromPlayer > 0) return fromPlayer
+  const fromSeries = series.value.at(-1)?.doublesPct
+  return typeof fromSeries === 'number' ? fromSeries : 0
+})
 const doublesLabel = computed(() => {
-  const value = props.player?.st?.doublesPct
-  return value ? `${value.toFixed(2)}%` : '-'
+  const value = doublesPctValue.value
+  return value > 0 ? `${value.toFixed(2)}%` : '-'
 })
 const fastestLabel = computed(() => {
   const value = props.player?.short
@@ -409,8 +463,8 @@ function matchScore(match: unknown): string {
             <X class="size-5" aria-hidden="true" />
           </button>
 
-          <div class="flex items-start gap-4 pr-10">
-            <div class="grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-lime/10 font-display text-xl font-extrabold text-lime ring-1 ring-lime/30">
+          <div class="grid grid-cols-[4rem_minmax(0,1fr)] items-start gap-x-4 gap-y-3 pr-10">
+            <div class="grid size-16 place-items-center overflow-hidden rounded-2xl bg-lime/10 font-display text-xl font-extrabold text-lime ring-1 ring-lime/30">
               <img
                 v-if="avatarUrl && !avatarBroken"
                 :src="avatarUrl"
@@ -427,19 +481,32 @@ function matchScore(match: unknown): string {
                 {{ player.firstName }} {{ player.lastName }}
               </h2>
               <p v-if="player.nick" class="mt-0.5 truncate text-sm text-muted">"{{ player.nick }}"</p>
+            </div>
 
-              <div class="mt-3">
-                <p class="label text-muted">Forma (5 ostatnich)</p>
-                <div class="mt-2 flex flex-wrap gap-1.5" aria-label="Forma z pięciu ostatnich meczów">
-                  <span
-                    v-for="(result, index) in formDots"
-                    :key="index"
-                    class="grid size-6 place-items-center rounded-full font-display text-[11px] font-black"
-                    :class="formDotClasses[result]"
-                  >
-                    {{ formDotTexts[result] }}
-                  </span>
-                </div>
+            <a
+              v-if="dartcounterUrl"
+              :href="dartcounterUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              data-external
+              class="grid size-16 place-items-center overflow-hidden rounded-2xl ring-1 ring-[#fe5735]/40 transition hover:ring-[#fe5735] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fe5735]"
+              aria-label="Otwórz profil Dartcounter"
+              @click.stop
+            >
+              <img src="/images/dartcounter-mark.png" alt="" class="size-full object-cover" />
+            </a>
+
+            <div :class="dartcounterUrl ? 'min-w-0' : 'col-start-2 min-w-0'">
+              <p class="label text-muted">Forma (5 ostatnich)</p>
+              <div class="mt-2 flex flex-wrap gap-1.5" aria-label="Forma z pięciu ostatnich meczów">
+                <span
+                  v-for="(result, index) in formDots"
+                  :key="index"
+                  class="grid size-6 place-items-center rounded-full font-display text-[11px] font-black"
+                  :class="formDotClasses[result]"
+                >
+                  {{ formDotTexts[result] }}
+                </span>
               </div>
             </div>
           </div>

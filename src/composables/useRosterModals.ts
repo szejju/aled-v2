@@ -1,5 +1,6 @@
 import { computed, ref, type Ref } from 'vue'
-import { kickPlayer, replacePlayer } from '@/services/api'
+import { kickPlayer, promoteFromDivisionZero, replacePlayer } from '@/services/api'
+import { isDivisionZero } from '@/utils/divisions'
 import { useSafeTimeout } from '@/composables/useSafeTimeout'
 import { errorText } from '@/utils/errorText'
 import { matchesPlayerQuery } from '@/utils/playerName'
@@ -100,12 +101,18 @@ export function usePlayerReplace<T extends RosterPerson>(
     loading.value = true
     message.value = ''
     try {
-      const result = await replacePlayer({
-        oldPlayerId: player.id,
-        newPlayerId: newId.value,
-        isCup,
-        ...(passDivision ? { oldPlayerDiv: player.div } : {}),
-      })
+      const incoming = players.value.find((candidate) => candidate.id === newId.value)
+      const result = !isCup && isDivisionZero(incoming?.div)
+        ? await promoteFromDivisionZero({
+            oldPlayerId: player.id,
+            newPlayerId: newId.value,
+          })
+        : await replacePlayer({
+            oldPlayerId: player.id,
+            newPlayerId: newId.value,
+            isCup,
+            ...(passDivision ? { oldPlayerDiv: player.div } : {}),
+          })
       message.value = result.message
       ok.value = result.success
       if (!result.success) {

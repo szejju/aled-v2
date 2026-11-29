@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { getPlayersList, getDivisionTable, type DivisionTableResponse } from '@/services/api'
 import { publicSurnameLabel } from '@/utils/playerName'
+import { isDivisionZero } from '@/utils/divisions'
 
 /** Link do pełnej tabeli: numer dywizji i opcjonalna grupa, tak jak czyta je StandingsView. */
 const tableRoute = (name: string) => {
@@ -31,7 +32,7 @@ onMounted(async () => {
       ...new Set(
         (listRes.players ?? [])
           .map((p) => p.div)
-          .filter((d): d is string => !!d && !/poczekalnia/i.test(d)),
+          .filter((d): d is string => !!d && !/poczekalnia/i.test(d) && !isDivisionZero(d)),
       ),
     ].sort((a, b) => {
       const na = parseInt(a.replace(/\D/g, ''), 10) || 99

@@ -4,7 +4,7 @@ import { asRecord, flag, mapEntries, optNum, optStr } from '@/utils/rtdb'
 
 export interface ScheduleRow {
   id: string
-  sourcePath: 'schedule' | 'cup/schedule' | 'summer_league/schedule'
+  sourcePath: 'schedule' | 'cup/schedule' | 'summer_league/schedule' | 'division0/schedule'
   p1Name?: string
   p2Name?: string
   p1Id?: string
@@ -80,9 +80,9 @@ export function awaitsProtocolApproval(status: string | undefined): boolean {
 }
 
 /**
- * Nasłuch `schedule`, `cup/schedule` i `summer_league/schedule`.
+ * Nasłuch `schedule`, `cup/schedule`, `summer_league/schedule` i `division0/schedule`.
  * Liga i puchar zasilają protokół ręczny oraz zaległości.
- * Radar dokłada protokoły Ligi Lato, ale nie wrzuca ich do `all`,
+ * Radar dokłada Ligę Lato i Dywizję 0, ale nie wrzuca ich do `all`,
  * żeby nie liczyły się jak zaległy mecz sezonu.
  */
 export function useScheduleFeed() {
@@ -93,13 +93,18 @@ export function useScheduleFeed() {
     (snapshot) => parseRows(snapshot.val(), 'summer_league/schedule'),
     [] as ScheduleRow[],
   )
+  const divisionZero = useRtdbValue(
+    'division0/schedule',
+    (snapshot) => parseRows(snapshot.val(), 'division0/schedule'),
+    [] as ScheduleRow[],
+  )
 
   const all = computed(() => [...league.data.value, ...cup.data.value])
-  const error = computed(() => league.error.value || cup.error.value || summer.error.value)
-  const ready = computed(() => league.ready.value && cup.ready.value && summer.ready.value)
+  const error = computed(() => league.error.value || cup.error.value || summer.error.value || divisionZero.error.value)
+  const ready = computed(() => league.ready.value && cup.ready.value && summer.ready.value && divisionZero.ready.value)
 
   const radar = computed(() =>
-    [...all.value, ...summer.data.value].filter(
+    [...all.value, ...summer.data.value, ...divisionZero.data.value].filter(
       (match) => awaitsProtocolApproval(match.status) && match.pendingProtocol,
     ),
   )
@@ -112,7 +117,8 @@ export function useScheduleFeed() {
     league.start()
     cup.start()
     summer.start()
+    divisionZero.start()
   }
 
-  return { all, summer: summer.data, radar, exceptions, error, ready, start }
+  return { all, summer: summer.data, divisionZero: divisionZero.data, radar, exceptions, error, ready, start }
 }

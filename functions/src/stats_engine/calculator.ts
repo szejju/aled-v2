@@ -4,6 +4,8 @@
 // ============================================================================
 // functions/src/stats_engine/calculator.ts
 
+import { isDivisionZero } from "../league/divisionZero.js";
+
 export interface MatchPlayerStats {
   avg?: number | string;
   max?: number | string;
@@ -75,6 +77,16 @@ export interface PlayerStats {
 
 const BARRAGE_DIV = /BARA[ZŻ]|PLAY-?OFF/i;
 
+/** Checkout, od którego DPI dopisuje premię HF. */
+export const DPI_CHECKOUT_FLOOR = 100;
+
+/** Krótki leg w DPI: od 1 do 21 lotek włącznie. */
+export const DPI_FAST_LEG_DARTS = 21;
+
+export function countsAsFastLeg(darts: number): boolean {
+  return darts > 0 && darts <= DPI_FAST_LEG_DARTS;
+}
+
 function protocolNumber(stats: MatchPlayerStats | undefined, key: "avg" | "max" | "hf" | "sl"): number {
   if (!stats) return 0;
   const raw = stats[key];
@@ -94,6 +106,7 @@ function protocolOf(match: Match, playerId: string): MatchPlayerStats | undefine
 
 /** Zatwierdzony mecz ligowy. Baraż i brak statusu sędziego odpadają. */
 function isApprovedLeagueMatch(match: Match): boolean {
+  if (isDivisionZero(match.div)) return false;
   if (match.isPlayoff === true || match.isBarrage === true) return false;
   if (typeof match.div === "string" && BARRAGE_DIV.test(match.div)) return false;
   const status = typeof match.status === "string" ? match.status.trim().toLowerCase() : "";
@@ -108,7 +121,7 @@ function hasDpiProtocol(match: Match, playerId: string): boolean {
   const max = protocolNumber(stats, "max");
   const hf = protocolNumber(stats, "hf");
   const sl = protocolNumber(stats, "sl");
-  return avg > 0 || max > 0 || hf > 0 || (sl > 0 && sl <= 21);
+  return avg > 0 || max > 0 || hf > 0 || countsAsFastLeg(sl);
 }
 
 function roundIndex(match: Match): number {
@@ -169,10 +182,14 @@ export class StatsEngine {
       if (matchMax > 0) bonus180 += matchMax * Math.max(2, 10 - matchesAgo * 2);
 
       const matchHF = protocolNumber(stats, "hf");
-      if (matchHF >= 100) bonusHF += (matchHF - 99) * (Math.max(1, 5 - matchesAgo) / 10);
+      if (matchHF >= DPI_CHECKOUT_FLOOR) {
+        bonusHF += (matchHF - (DPI_CHECKOUT_FLOOR - 1)) * (Math.max(1, 5 - matchesAgo) / 10);
+      }
 
       const matchSL = protocolNumber(stats, "sl");
-      if (matchSL > 0 && matchSL <= 21) bonusSL += (22 - matchSL) * Math.max(1, 5 - matchesAgo);
+      if (countsAsFastLeg(matchSL)) {
+        bonusSL += (DPI_FAST_LEG_DARTS + 1 - matchSL) * Math.max(1, 5 - matchesAgo);
+      }
     }
 
     return trueAvg + momentumBonus + bonus180 + bonusHF + bonusSL;
@@ -192,7 +209,15 @@ export class StatsEngine {
   }
 
   // 🧠 2. CENTRALNY SILNIK STATYSTYK LIGOWYCH
-  public static calculateAllStats(players: Player[] = [], matches: Match[] = []): Record<string, PlayerStats> {
+  /**
+   * `league` pomija Dywizję 0. `division0` liczy wyłącznie jej mecze.
+   * DPI i tak zostaje zerem: calculateDPI bierze tylko mecz ligowy z protokołem.
+   */
+  public static calculateAllStats(
+    players: Player[] = [],
+    matches: Match[] = [],
+    scope: "league" | "division0" = "league",
+  ): Record<string, PlayerStats> {
     const stats: Record<string, PlayerStats> = {};
     const matchesByPlayer = new Map<string, Match[]>();
 
@@ -219,6 +244,9 @@ export class StatsEngine {
     const sortedMatches = [...matches].sort((a, b) => (a.round || 0) - (b.round || 0));
 
     sortedMatches.forEach(m => {
+      const divisionZero = isDivisionZero(m.div);
+      if (scope === "league" && divisionZero) return;
+      if (scope === "division0" && !divisionZero) return;
       if (typeof m.score1 === 'number') {
         const isDoubleWO = m.isDoubleWO === true;
         const isPlayoff = m.isPlayoff === true;

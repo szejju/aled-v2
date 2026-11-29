@@ -18,6 +18,7 @@ const props = defineProps<{
   modelValue: boolean
   matchId: string
   isCup: boolean
+  isDivisionZero?: boolean
   p1Name: string
   p2Name: string
   p1Id?: string
@@ -37,9 +38,9 @@ const warning = ref<string | null>(null)
 const success = ref(false)
 let submitEpoch = 0
 
-const tone = computed<ProtocolTone>(() => (props.isCup ? 'purple' : 'lime'))
+const tone = computed<ProtocolTone>(() => (props.isDivisionZero ? 'lime' : props.isCup ? 'purple' : 'lime'))
 const accent = computed(() => protocolTone[tone.value])
-const eyebrow = computed(() => (props.isCup ? 'Puchar' : 'Liga'))
+const eyebrow = computed(() => (props.isDivisionZero ? 'Dywizja 0' : props.isCup ? 'Puchar' : 'Liga'))
 const heading = computed(() => (success.value ? 'Wynik wysłany' : 'Zgłoś wynik'))
 
 const { p1: face1, p2: face2 } = useProtocolFaces({
@@ -116,6 +117,7 @@ async function handleSubmit() {
     p2Stats: sidePayload(p2Stats),
     screenUrl1: screenUrl1.value.trim(),
     screenUrl2: screenUrl2.value.trim() || undefined,
+    isDivisionZero: props.isDivisionZero === true,
   }
   if (props.preview) {
     console.log('[debug-modals] MatchResultModal → submit', payload)

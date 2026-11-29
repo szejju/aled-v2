@@ -119,4 +119,12 @@ export {
 
 // ─── Liga Lato (izolowany węzeł /summer_league) ──────────────────────────────
 export { registerForSummerLeague, proposeSummerMatchDate, respondToSummerMatchDate, submitSummerMatchResult, approveSummerMatchResult, rejectSummerMatchResult, adminSaveSummerProtocol } from "./summer_league/actions.js";
+
+export {
+  joinDivisionZero,
+  createDivisionZeroMatch,
+  getDivisionZeroTable,
+  getDivisionZeroSchedule,
+  promoteFromDivisionZero,
+} from "./division0/actions.js";
 export { getSummerPlayerStats } from "./summer_league/stats.js";

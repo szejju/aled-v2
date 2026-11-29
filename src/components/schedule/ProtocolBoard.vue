@@ -145,11 +145,11 @@ function shown(value: number | null): string {
       <span class="label text-muted">Średnia</span>
       <input
         :value="p1Stats.avgText"
-        type="number"
-        step="0.01"
-        min="0"
-        max="167"
+        type="text"
         inputmode="decimal"
+        lang="pl"
+        autocomplete="off"
+        placeholder="0,00"
         :class="fieldClass"
         @input="writeAvg(p1Stats, $event)"
       />
@@ -159,11 +159,11 @@ function shown(value: number | null): string {
       <span class="label text-muted">Średnia</span>
       <input
         :value="p2Stats.avgText"
-        type="number"
-        step="0.01"
-        min="0"
-        max="167"
+        type="text"
         inputmode="decimal"
+        lang="pl"
+        autocomplete="off"
+        placeholder="0,00"
         :class="fieldClass"
         @input="writeAvg(p2Stats, $event)"
       />

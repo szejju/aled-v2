@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ref as dbRef, onValue } from 'firebase/database'
 import { getDatabaseClient } from '@/services/firebase'
 import { fetchArchiveSeason, getPlayersList, listArchiveSeasons, type PlayerListItem } from '@/services/api'
+import { isDivisionZero } from '@/utils/divisions'
 import { useSeason } from '@/composables/useSeason'
 
 // ─── Dane z RTDB / API ──────────────────────────────────────────────────
@@ -107,7 +108,7 @@ const trendLabel = computed(() => {
 
 const playedMatches = computed(() =>
   schedule.value.filter(
-    (m) => typeof m.score1 === 'number' && typeof m.score2 === 'number',
+    (m) => !isDivisionZero(m.div) && typeof m.score1 === 'number' && typeof m.score2 === 'number',
   ).length,
 )
 
@@ -135,6 +136,7 @@ const divBests = computed<DivBest[]>(() => {
 
   for (const p of players.value) {
     const rawDiv = p.div ?? ''
+    if (isDivisionZero(rawDiv)) continue
     const div = rawDiv.replace(/DYWIZJA\s*/i, '').trim()
     if (!div) continue
 

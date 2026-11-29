@@ -52,8 +52,10 @@ export function useMatchResultForm(source: {
   const maxHit = computed(() => (p1Stats.max ?? 0) + (p2Stats.max ?? 0) > 0)
 
   function averageError(name: string, stats: SideProtocol): string | null {
-    if (stats.avgText.trim() === '') return null
-    if (stats.avg === null) return `${name}: średnia to liczba z krokiem 0,01, np. 45.67 (maks. 167).`
+    const text = stats.avgText.trim()
+    if (text === '') return null
+    if (/^\d{1,3}[.,]$/.test(text)) return `${name}: dokończ średnią, np. 45,67.`
+    if (stats.avg === null) return `${name}: średnia to liczba z krokiem 0,01, np. 45,67 (maks. 167).`
     return null
   }
 

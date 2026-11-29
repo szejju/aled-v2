@@ -20,6 +20,8 @@ import {
   type DivisionPenalty,
 } from '@/services/api'
 import { publicPlayerLabel } from '@/utils/playerName'
+import { isDivisionZero } from '@/utils/divisions'
+import { getDivisionZeroTable } from '@/services/api'
 
 type FormResult = 'W' | 'D' | 'L' | 'N'
 
@@ -48,7 +50,7 @@ const mainDivisions = computed<{ id: string; label: string }[]>(() => {
   const nums = new Set<string>()
   allRawDivisions.value.forEach((d) => {
     const n = extractDivNum(d.id)
-    if (n) nums.add(n)
+    if (n && n !== '0') nums.add(n)
   })
   return [...nums].sort((a, b) => parseInt(a) - parseInt(b)).map((n) => ({
     id: n,
@@ -122,7 +124,8 @@ const pickDivision = (divId: string, groupId: string | null): boolean => {
 /** Adres trzyma ten sam wybór, co zakładki. Bez tego powrót z kafelka nadpisuje kliknięcie. */
 const syncQuery = () => {
   const next: Record<string, string> = {}
-  if (selectedMainDiv.value) next.div = selectedMainDiv.value
+  if (selectedMainDiv.value === 'D0') next.div = '0'
+  else if (selectedMainDiv.value) next.div = selectedMainDiv.value
   if (selectedGroup.value) next.grupa = selectedGroup.value
   const currentDiv = queryValue(route.query.div)
   const currentGroup = queryValue(route.query.grupa).toUpperCase()
@@ -130,8 +133,15 @@ const syncQuery = () => {
   router.replace({ name: 'standings', query: next })
 }
 
+const isZeroMode = computed(() => selectedMainDiv.value === 'D0')
+
 const applyQueryDivision = () => {
   const fromQuery = queryDivision()
+  if (fromQuery?.div === '0' || fromQuery?.div.toUpperCase() === 'D0') {
+    selectedMainDiv.value = 'D0'
+    selectedGroup.value = null
+    return
+  }
   if (fromQuery && pickDivision(fromQuery.div, fromQuery.group)) return
   // Brak parametru (wejście na /tabela albo klik „Tabela” w menu) wraca do pierwszej dywizji.
   if (mainDivisions.value.length > 0) {
@@ -146,7 +156,7 @@ onMounted(async () => {
     const uniqueDivs = [...new Set(
       (res.players ?? [])
         .map((p) => p.div)
-        .filter((d): d is string => !!d && !/poczekalnia/i.test(d))
+        .filter((d): d is string => !!d && !/poczekalnia/i.test(d) && !isDivisionZero(d))
     )].sort((a, b) => {
       const na = parseInt(a.replace(/\D/g, ''), 10) || 99
       const nb = parseInt(b.replace(/\D/g, ''), 10) || 99
@@ -171,6 +181,12 @@ const config = ref<DivisionConfig | null>(null)
 const penalties = ref<DivisionPenalty[]>([])
 
 const setDivision = (divId: string) => {
+  if (divId === 'D0') {
+    selectedMainDiv.value = 'D0'
+    selectedGroup.value = null
+    syncQuery()
+    return
+  }
   if (!pickDivision(divId, null)) return
   syncQuery()
 }
@@ -196,6 +212,24 @@ const players = computed<DivisionTablePlayer[]>(() => tablePlayers.value)
 const divisionPenalties = computed(() => penalties.value)
 
 const fetchTable = async () => {
+  if (isZeroMode.value) {
+    loading.value = true
+    error.value = null
+    try {
+      const res = await getDivisionZeroTable({})
+      tablePlayers.value = res.players ?? []
+      config.value = { promo: 0, playoffs: 0, releg: 0 }
+      penalties.value = []
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : 'Nie udało się pobrać tabeli Dywizji 0'
+      tablePlayers.value = []
+      config.value = null
+      penalties.value = []
+    } finally {
+      loading.value = false
+    }
+    return
+  }
   const divId = resolvedDivisionId.value
   if (!divId) return
   loading.value = true
@@ -257,6 +291,7 @@ const dotTitle: Record<FormResult, string> = {
  * spadek -> czerwień, DSQ -> poza strefami.
  */
 const statusClass = (index: number, player: DivisionTablePlayer): string => {
+  if (isZeroMode.value) return player.isDisqualified ? 'border-l-transparent bg-danger/5' : 'border-l-transparent'
   if (player.isDisqualified) return 'border-l-transparent bg-danger/5'
   if (!config.value) return 'border-l-transparent'
   if (index < config.value.promo) return 'border-l-lime bg-lime/10'
@@ -307,6 +342,15 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
       >
         {{ div.label }}
       </button>
+      <button
+        type="button"
+        :aria-current="isZeroMode ? 'true' : undefined"
+        class="rounded-full px-4 py-2 font-display text-sm font-bold uppercase tracking-[0.1em] transition-colors"
+        :class="isZeroMode ? 'bg-sky-500 text-white' : 'bg-surface-2 text-muted hover:text-fg'"
+        @click="setDivision('D0')"
+      >
+        Dywizja 0
+      </button>
     </nav>
 
     <!-- Drugi rząd – Grupy -->
@@ -348,12 +392,13 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
       <section class="bento overflow-hidden" aria-labelledby="standings-title">
         <div class="flex flex-wrap items-center justify-between gap-4 border-b border-line px-6 py-5">
           <h2 id="standings-title" class="font-display text-2xl font-black uppercase italic">
-            {{ activeDivision?.label ?? 'Tabela ligowa' }}
+            {{ isZeroMode ? 'Dywizja 0' : (activeDivision?.label ?? 'Tabela ligowa') }}
             <span class="label ml-2 font-sans text-muted">{{ players.length }} zawodników</span>
           </h2>
 
           <!-- Legenda stref -->
-          <ul class="label flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
+          <p v-if="isZeroMode" class="max-w-sm text-sm text-muted">Punkty, bilans legów i średnia. Kolumna meczów pokazuje aktywność, po której typuje się zmienników.</p>
+          <ul v-else class="label flex flex-wrap items-center gap-x-4 gap-y-2 text-muted">
             <li class="inline-flex items-center gap-2">
               <span class="h-3 w-1 rounded-full bg-lime" aria-hidden="true" /> Awans {{ rules.promo }}
             </li>
@@ -378,8 +423,9 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
             <thead>
               <tr class="border-b border-line bg-surface-2/70">
                 <th scope="col" class="label p-4 text-center text-muted">#</th>
+                <th v-if="isZeroMode" scope="col" class="label p-4 text-center text-sky-300" title="Rozegrane mecze">M</th>
                 <th scope="col" class="label p-4 text-muted">Zawodnik</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Rozegrane mecze">M</th>
+                <th v-if="!isZeroMode" scope="col" class="label p-4 text-center text-muted" title="Rozegrane mecze">M</th>
                 <th scope="col" class="label p-4 text-center text-muted" title="Zwycięstwa">W</th>
                 <th scope="col" class="label p-4 text-center text-muted" title="Remisy">D</th>
                 <th scope="col" class="label p-4 text-center text-muted" title="Porażki">L</th>
@@ -408,6 +454,9 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
                 <!-- Pozycja -->
                 <td class="p-4 text-center font-display text-lg font-black tabular-nums" :class="rankClass(idx, p)">
                   {{ idx + 1 }}
+                </td>
+                <td v-if="isZeroMode" class="p-4 text-center font-display text-lg font-black tabular-nums text-sky-300" :class="dimClass(p)">
+                  {{ p.st.m }}
                 </td>
 
                 <!-- Zawodnik -->
@@ -449,7 +498,7 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
                 </td>
 
                 <!-- Statystyki meczowe -->
-                <td class="p-4 text-center font-display text-base font-bold tabular-nums text-fg/80" :class="dimClass(p)">
+                <td v-if="!isZeroMode" class="p-4 text-center font-display text-base font-bold tabular-nums text-fg/80" :class="dimClass(p)">
                   {{ p.st.m }}
                 </td>
                 <td class="p-4 text-center font-display text-base font-bold tabular-nums text-lime" :class="dimClass(p)">

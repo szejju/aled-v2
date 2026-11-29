@@ -13,10 +13,14 @@ import { useBusyIds } from '@/composables/useBusyIds'
 import { useRtdbValue } from '@/composables/useRtdbValue'
 import { useVerifiedPlayers } from '@/composables/usePlayerDirectory'
 import { errorText } from '@/utils/errorText'
+import { officialDivisionZeroStats, officialLeagueStats } from '@/utils/leagueDpi'
 import {
   SOURCE_ALL,
   SOURCE_ENROLLED,
   TARGET_WAITING,
+  assignmentAverage,
+  assignmentAverageLabel,
+  compareAssignmentAverage,
   currentDivisionFilterOptions,
   currentDivisionLabel,
   enrolledPlayerIds,
@@ -24,6 +28,9 @@ import {
   massTargetOptions,
   matchesCurrentDivision,
   matchesMassSource,
+  type AssignmentAverage,
+  type AverageSortDirection,
+  type CountedAverage,
 } from '@/utils/massAssign'
 import { playerFullName } from '@/utils/playerName'
 import { asRecord } from '@/utils/rtdb'
@@ -131,6 +138,67 @@ const massDivOpts = computed(() => currentDivisionFilterOptions(sourcePlayers.va
 const filtMass = computed(() =>
   sourcePlayers.value.filter((player) => matchesCurrentDivision(player.div, massDivFilter.value)),
 )
+
+const leagueSchedule = useRtdbValue('schedule', (snapshot) => snapshot.val(), null as unknown)
+const divisionZeroSchedule = useRtdbValue('division0/schedule', (snapshot) => snapshot.val(), null as unknown)
+const averagesReady = computed(() =>
+  leagueSchedule.ready.value
+  && divisionZeroSchedule.ready.value
+  && !leagueSchedule.error.value
+  && !divisionZeroSchedule.error.value,
+)
+const avgSort = ref<AverageSortDirection | null>(null)
+
+function countedAverage(stats: { realAvg: number; avgCount: number; m: number } | undefined): CountedAverage | null {
+  if (!stats) return null
+  return { realAvg: stats.realAvg, avgCount: stats.avgCount, matches: stats.m }
+}
+
+const assignmentStats = computed(() => {
+  if (!averagesReady.value) return null
+  const roster = allPlayers.value.map((player) => ({
+    id: player.id,
+    firstName: player.firstName,
+    lastName: player.lastName,
+    div: player.div,
+  }))
+  return {
+    league: officialLeagueStats(roster, leagueSchedule.data.value),
+    divisionZero: officialDivisionZeroStats(roster, divisionZeroSchedule.data.value),
+  }
+})
+
+const massRows = computed(() => {
+  const stats = assignmentStats.value
+  const rows = filtMass.value.map((player) => ({
+    ...player,
+    average: stats
+      ? assignmentAverage({
+          div: player.div,
+          declaredAvg: player.declaredAvg,
+          league: countedAverage(stats.league[player.id]),
+          divisionZero: countedAverage(stats.divisionZero[player.id]),
+        })
+      : { value: null, source: null } satisfies AssignmentAverage,
+  }))
+  const direction = avgSort.value
+  if (!direction || !stats) return rows
+  return [...rows].sort((a, b) =>
+    compareAssignmentAverage(a.average.value, b.average.value, direction)
+    || (a.lastName || '').localeCompare(b.lastName || '', 'pl')
+    || (a.firstName || '').localeCompare(b.firstName || '', 'pl'),
+  )
+})
+
+function toggleAvgSort() {
+  avgSort.value = avgSort.value === 'desc' ? 'asc' : 'desc'
+}
+
+function formatAvg(average: AssignmentAverage): string {
+  if (!averagesReady.value) return '…'
+  if (average.value === null) return '—'
+  return average.value.toFixed(2)
+}
 
 watch(massDivOpts, (options) => {
   if (massDivFilter.value && !options.some((option) => option.value === massDivFilter.value)) {
@@ -390,6 +458,8 @@ onMounted(() => {
   verified.start()
   currentSeason.start()
   enrollments.start()
+  leagueSchedule.start()
+  divisionZeroSchedule.start()
   fEnroll()
 })
 </script>
@@ -427,7 +497,7 @@ onMounted(() => {
   </AdminSectionCard>
   <!-- PRZYDZIAL GRACZY -->
   <AdminSectionCard title="Przydzial Graczy (Masowy)" dot-color="bg-teal-500" class="xl:col-span-2">
-    <p class="mb-4 text-xs text-muted">Poczekalnia obejmuje pustą dywizję i wpis POCZEKALNIA. Cel to konkretna grupa, którą potem czyta terminarz.</p>
+    <p class="mb-4 text-xs text-muted">Poczekalnia obejmuje pustą dywizję i wpis POCZEKALNIA. Cel to konkretna grupa, którą potem czyta terminarz. Średnia aktywnych jest z głównej ligi, graczy Dywizji 0 z jej tabeli, a poczekalni bez meczów Dywizji 0 ze zgłoszenia.</p>
     <div class="mb-4 flex flex-wrap items-end gap-3">
       <div>
         <label class="label mb-1 block text-muted">Źródło</label>
@@ -449,6 +519,8 @@ onMounted(() => {
       </div>
       <button @click="doMass" :disabled="massLoad" class="rounded-xl bg-teal-600 px-6 py-2 font-display text-[10px] font-extrabold uppercase tracking-widest text-white hover:bg-teal-500 disabled:opacity-50">{{ massLoad ? 'Przypisuje...' : 'Przypisz Wybranych (' + selectedIds.size + ')' }}</button>
     </div>
+    <p v-if="leagueSchedule.error" class="mb-3 text-sm font-bold text-red-400">{{ leagueSchedule.error }}</p>
+    <p v-if="divisionZeroSchedule.error" class="mb-3 text-sm font-bold text-red-400">{{ divisionZeroSchedule.error }}</p>
     <p v-if="playersError" class="mb-3 text-sm font-bold text-red-400">{{ playersError }}</p>
     <p v-if="seasonError" class="mb-3 text-sm font-bold text-red-400">{{ seasonError }}</p>
     <p v-if="enrollError" class="mb-3 text-sm font-bold text-red-400">{{ enrollError }}</p>
@@ -458,8 +530,29 @@ onMounted(() => {
     <p v-else-if="filtMass.length === 0" class="mb-3 text-xs text-muted">Brak graczy dla wybranego źródła i filtra.</p>
     <p v-else class="mb-3 text-xs text-muted">Widocznych: {{ filtMass.length }}</p>
     <div v-if="filtMass.length" class="max-h-[400px] overflow-y-auto">
-      <table class="w-full text-xs"><thead class="sticky top-0 bg-surface z-10"><tr class="border-b border-line text-muted uppercase tracking-widest text-[10px]"><th class="text-left py-2 px-2"><input type="checkbox" :checked="isAllSel" @change="togAll" class="rounded"/></th><th class="text-left py-2 px-2">Gracz</th><th class="text-left py-2 px-2">Obecna Dywizja</th></tr></thead>
-        <tbody><tr v-for="p in filtMass" :key="p.id" class="border-b border-line/50 hover:bg-surface-2/50"><td class="py-2 px-2"><input type="checkbox" :checked="selectedIds.has(p.id)" @change="togP(p.id)" class="rounded"/></td><td class="py-2 px-2 font-bold text-fg">{{ p.firstName }} {{ p.lastName }}</td><td class="py-2 px-2 text-muted">{{ currentDivisionLabel(p.div) }}</td></tr></tbody></table>
+      <table class="w-full text-xs">
+        <thead class="sticky top-0 z-10 bg-surface">
+          <tr class="border-b border-line text-[10px] uppercase tracking-widest text-muted">
+            <th class="px-2 py-2 text-left"><input type="checkbox" :checked="isAllSel" @change="togAll" class="rounded"/></th>
+            <th class="px-2 py-2 text-left">Gracz</th>
+            <th class="px-2 py-2 text-left">Obecna Dywizja</th>
+            <th class="px-2 py-2 text-right" :aria-sort="avgSort === 'asc' ? 'ascending' : avgSort === 'desc' ? 'descending' : 'none'">
+              <button type="button" class="inline-flex items-center gap-1 uppercase tracking-widest hover:text-fg" @click="toggleAvgSort">
+                Średnia
+                <span aria-hidden="true">{{ avgSort === 'asc' ? '↑' : avgSort === 'desc' ? '↓' : '↕' }}</span>
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="p in massRows" :key="p.id" class="border-b border-line/50 hover:bg-surface-2/50">
+            <td class="px-2 py-2"><input type="checkbox" :checked="selectedIds.has(p.id)" @change="togP(p.id)" class="rounded"/></td>
+            <td class="px-2 py-2 font-bold text-fg">{{ p.firstName }} {{ p.lastName }}</td>
+            <td class="px-2 py-2 text-muted">{{ currentDivisionLabel(p.div) }}</td>
+            <td class="px-2 py-2 text-right font-bold tabular-nums text-fg" :title="averagesReady ? assignmentAverageLabel(p.average.source) : 'Wczytuję średnie'">{{ formatAvg(p.average) }}</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </AdminSectionCard>
 

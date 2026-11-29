@@ -132,13 +132,13 @@ const dummyPlayer = {
     { id: 'a7', firstName: 'Ewa', lastName: 'Miss', st: { m: 8, w: 2, d: 0, l: 6, pts: 6 } },
   ],
   series: [
-    { round: 1, dpi: 64.2, realAvg: 55.1, doublesPct: 32 },
-    { round: 2, dpi: 66.8, realAvg: 57.4, doublesPct: 35.5 },
-    { round: 3, dpi: 65.1, realAvg: 56.9, doublesPct: 34.2 },
-    { round: 4, dpi: 68.4, realAvg: 58.7, doublesPct: 36.8 },
-    { round: 5, dpi: 70.15, realAvg: 59.8, doublesPct: 41 },
-    { round: 6, dpi: 71.1, realAvg: 60.42, doublesPct: 40.1 },
-    { round: 7, dpi: 72.4, realAvg: 61.28, doublesPct: 38.5 },
+    { round: 1, dpi: 64.2, realAvg: 55.1, doublesPct: 32, max180: 1, checkouts100: 1, fastLegs: 1 },
+    { round: 2, dpi: 66.8, realAvg: 57.4, doublesPct: 35.5, max180: 2, checkouts100: 1, fastLegs: 1 },
+    { round: 3, dpi: 65.1, realAvg: 56.9, doublesPct: 34.2, max180: 2, checkouts100: 1, fastLegs: 2 },
+    { round: 4, dpi: 68.4, realAvg: 58.7, doublesPct: 36.8, max180: 3, checkouts100: 2, fastLegs: 2 },
+    { round: 5, dpi: 70.15, realAvg: 59.8, doublesPct: 41, max180: 4, checkouts100: 2, fastLegs: 2 },
+    { round: 6, dpi: 71.1, realAvg: 60.42, doublesPct: 40.1, max180: 5, checkouts100: 2, fastLegs: 3 },
+    { round: 7, dpi: 72.4, realAvg: 61.28, doublesPct: 38.5, max180: 7, checkouts100: 3, fastLegs: 3 },
   ],
   history: [
     {

@@ -52,7 +52,8 @@ export const getPlayersList = functions.https.onCall(async (request) => {
           form: pSt.form,
           matchesPlayed: pSt.m || 0,
           wins: pSt.w || 0,
-          losses: pSt.l || 0
+          losses: pSt.l || 0,
+          doublesPct: pSt.doublesPct || 0,
         },
         achievements: readStoredPlayerAchievements(achievements[p.id]),
       };

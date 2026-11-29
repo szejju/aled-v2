@@ -6,17 +6,19 @@ import { adminAwardCupWalkover, adminSaveSummerProtocol, apiAdminSaveMatch, apiA
 import AdminSectionCard from './shared/AdminSectionCard.vue'
 import { errorText } from '@/utils/errorText'
 import { CUP_WALKOVER_SETS, LEAGUE_WALKOVER_MARGINS } from '../../../functions/src/league/walkover.ts'
+import { parseAverage } from '../../../functions/src/matches/protocolRules.ts'
 import { asRecord, mapEntries, optNum, optStr } from '@/utils/rtdb'
 
 const props = defineProps<{
   matches: ScheduleRow[]
+  divisionZeroMatches: ScheduleRow[]
   loading: boolean
   error: string
 }>()
 
 const emit = defineEmits<{ reload: [] }>()
 
-type Scope = 'league' | 'cup' | 'summer'
+type Scope = 'league' | 'cup' | 'summer' | 'division0'
 type CupPhase = 'groups' | 'knockout'
 type ConfirmKind = 'walkover' | 'double-walkover'
 
@@ -140,6 +142,7 @@ const filtered = computed((): ProtocolMatch[] => {
     if (round.value === '') return []
     return cupKnockout.value.filter((match) => knockoutLabel(match) === round.value).map(fromSchedule)
   }
+  if (scope.value === 'division0') return props.divisionZeroMatches.map(fromSchedule)
   if (!group.value || round.value === '') return []
   return summer.data.value
     .filter((match) => (match.group || 'Bez grupy') === group.value && roundKey(match.round) === round.value)
@@ -152,15 +155,18 @@ const bothCupPhases = computed(() => cupGroupsStage.value.length > 0 && cupKnock
 const scopeEmpty = computed(() => {
   if (scope.value === 'league') return !props.loading && leagueRows.value.length === 0
   if (scope.value === 'cup') return !props.loading && cupRows.value.length === 0
+  if (scope.value === 'division0') return !props.loading && props.divisionZeroMatches.length === 0
   return summer.ready.value && summer.data.value.length === 0
 })
 const scopeHint = computed(() => {
   if (scope.value === 'league' && props.loading) return 'Wczytywanie terminarza ligi…'
   if (scope.value === 'cup' && props.loading) return 'Wczytywanie terminarza pucharu…'
   if (scope.value === 'summer' && !summer.ready.value) return 'Wczytywanie terminarza Ligi Lato…'
+  if (scope.value === 'division0' && props.loading) return 'Wczytywanie terminarza Dywizji 0…'
   if (scope.value === 'cup' && cupRows.value.length === 0) return 'Brak meczów w terminarzu pucharu.'
   if (scope.value === 'summer' && summer.data.value.length === 0) return 'Brak meczów Ligi Lato.'
   if (scope.value === 'league' && leagueRows.value.length === 0) return 'Brak meczów ligowych.'
+  if (scope.value === 'division0' && props.divisionZeroMatches.length === 0) return 'Brak meczów Dywizji 0.'
   return ''
 })
 
@@ -365,8 +371,10 @@ function whole(value: number | undefined): number {
 }
 
 function statsPayload(stats: Record<StatKey, string>): Record<string, unknown> {
+  const avgText = stats.avg.trim()
+  const avg = avgText === '' ? undefined : parseAverage(avgText)
   return {
-    avg: stats.avg || undefined,
+    avg: avg ?? undefined,
     max: stats.max || undefined,
     hf: stats.hf || undefined,
     sl: stats.sl || undefined,
@@ -374,12 +382,42 @@ function statsPayload(stats: Record<StatKey, string>): Record<string, unknown> {
   }
 }
 
+function averageProblem(): string | null {
+  for (const side of sides.value) {
+    const text = side.stats.avg.trim()
+    if (text !== '' && parseAverage(text) === null) {
+      return `${side.name}: średnia to liczba od 0 do 167. Przecinek i kropka są równoważne.`
+    }
+  }
+  return null
+}
+
 async function save() {
   const match = current.value
   if (!match || saving.value || confirmBusy.value) return
+  const avgProblem = averageProblem()
+  if (avgProblem) {
+    noticeOk.value = false
+    notice.value = avgProblem
+    return
+  }
   saving.value = true
   notice.value = ''
   try {
+    if (scope.value === 'division0') {
+      const result = await apiAdminSaveMatch({
+        matchId: match.id,
+        isCupMatch: false,
+        isDivisionZero: true,
+        s1: whole(legs1.value),
+        s2: whole(legs2.value),
+        p1Stats: statsPayload(p1Stats),
+        p2Stats: statsPayload(p2Stats),
+      })
+      noticeOk.value = result.success
+      notice.value = result.message || (result.success ? 'Protokół zapisany.' : 'Błąd zapisu.')
+      return
+    }
     if (scope.value === 'summer') {
       const result = await adminSaveSummerProtocol({
         matchId: match.id,
@@ -480,6 +518,15 @@ async function executeConfirm() {
         })
         if (!result.success) throw new Error(result.message || 'Nie udało się przyznać walkowera.')
         notice.value = result.message
+      } else if (scope.value === 'division0') {
+        const result = await apiAwardWalkover({
+          matchKey: match.id,
+          walkoverPlayerId: confirmPlayerId.value,
+          walkoverScore: confirmMargin.value,
+          isDivisionZero: true,
+        })
+        if (!result.ok) throw new Error('Nie udało się przyznać walkowera.')
+        notice.value = `Walkover ${confirmMargin.value}:0 przyznany graczowi ${confirmPlayerName.value}.`
       } else {
         const result = await apiAwardWalkover({
           matchKey: match.id,
@@ -491,6 +538,10 @@ async function executeConfirm() {
       }
     } else if (scope.value === 'summer') {
       const result = await adminSaveSummerProtocol({ matchId: match.id, action: 'double-walkover' })
+      if (!result.success) throw new Error(result.message || 'Błąd zapisu walkowera.')
+      notice.value = result.message
+    } else if (scope.value === 'division0') {
+      const result = await setDoubleWalkoverAdmin({ matchId: match.id, isDivisionZero: true })
       if (!result.success) throw new Error(result.message || 'Błąd zapisu walkowera.')
       notice.value = result.message
     } else {
@@ -524,10 +575,11 @@ async function executeConfirm() {
       </button>
     </template>
 
-    <div class="mb-4 grid grid-cols-3 gap-2">
+    <div class="mb-4 grid grid-cols-2 gap-2">
       <button type="button" :class="tabClass(scope === 'league', 'bg-blue-600')" @click="setScope('league')">Liga</button>
       <button type="button" :class="tabClass(scope === 'cup', 'bg-purple-600')" @click="setScope('cup')">Puchar</button>
       <button type="button" :class="tabClass(scope === 'summer', 'bg-teal-600')" @click="setScope('summer')">Liga Lato</button>
+      <button type="button" :class="tabClass(scope === 'division0', 'bg-sky-500')" @click="setScope('division0')">Dywizja 0</button>
     </div>
 
     <p v-if="error && scope !== 'summer'" class="mb-3 text-sm font-bold text-red-400">{{ error }}</p>

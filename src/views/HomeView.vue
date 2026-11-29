@@ -144,7 +144,7 @@ const openCompare = (match: Match | ScheduleMatch) => {
     >
       <div>
         <h2 id="com-title" class="font-display text-2xl font-black uppercase italic">Społeczność</h2>
-        <p class="mt-2 text-sm text-muted">Transmisje, losowania i analizy meczów – dołącz do rozmowy.</p>
+        <p class="mt-2 text-sm text-muted">Dołącz do Nas</p>
       </div>
 
       <ul class="mt-6 flex flex-col gap-2">

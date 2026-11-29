@@ -2,6 +2,7 @@
 // co getDivisionTable oraz archiveCurrentSeason.
 
 import { StatsEngine, type Match, type Player, type PlayerStats } from "../stats_engine/calculator.js";
+import { isDivisionZero } from "./divisionZero.js";
 import { collectOfficialLeagueMatches, sortLeagueTable } from "./table.js";
 
 export interface FrozenTableRow {
@@ -91,7 +92,7 @@ export function buildSeasonSnapshot(
   const grouped = new Map<string, string[]>();
   for (const playerId of Object.keys(playersRaw)) {
     const div = divisionKey(asRecord(playersRaw[playerId])?.div);
-    if (!div || div.includes("POCZEKALNIA")) continue;
+    if (!div || div.includes("POCZEKALNIA") || isDivisionZero(div)) continue;
     const bucket = grouped.get(div) || [];
     bucket.push(playerId);
     grouped.set(div, bucket);

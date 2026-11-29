@@ -7,9 +7,9 @@
  * pojedynek bezpośredni w grupie remisowej, na końcu średnia.
  */
 import { computed, onMounted, watch } from 'vue'
-import { Sun } from 'lucide-vue-next'
 import { useRtdbValue } from '@/composables/useRtdbValue'
 import { useToast } from '@/composables/useToast'
+import { asRecord } from '@/utils/rtdb'
 import {
   buildSummerStandings,
   type SummerForm,
@@ -34,14 +34,23 @@ function groupTitle(key: string): string {
 }
 
 function presentTables(value: ReturnType<typeof buildSummerStandings>): SummerTable[] {
-  if (Array.isArray(value)) {
-    return value.length ? [{ id: 'all', title: null, rows: value }] : []
-  }
+  // Przed losowaniem silnik zwraca płaską listę zapisanych, bez grup.
+  // To jeszcze nie jest tabela ligi.
+  if (Array.isArray(value)) return []
   return Object.entries(value).flatMap(([key, rows]) => {
-    if (!rows.length) return []
+    if (!rows.length || key === '—') return []
     return [{ id: key, title: groupTitle(key), rows }]
   })
 }
+
+const settingsNode = useRtdbValue(
+  'summer_league/settings',
+  (snapshot): string => {
+    const name = asRecord(snapshot.val())?.seasonName
+    return typeof name === 'string' ? name.trim() : ''
+  },
+  '',
+)
 
 const scheduleNode = useRtdbValue(
   'summer_league/schedule',
@@ -55,7 +64,8 @@ const participantsNode = useRtdbValue(
 )
 
 const tables = computed(() => presentTables(buildSummerStandings(scheduleNode.data.value, participantsNode.data.value)))
-const loading = computed(() => !scheduleNode.ready.value || !participantsNode.ready.value)
+const seasonName = computed(() => settingsNode.data.value)
+const loading = computed(() => !settingsNode.ready.value || !scheduleNode.ready.value || !participantsNode.ready.value)
 
 function standingsProblem(message: string): string {
   if (/permission/i.test(message)) return 'Brak dostępu do tabeli Ligi Lato.'
@@ -66,13 +76,14 @@ const problem = computed(() => {
   const message = scheduleNode.error.value || participantsNode.error.value
   return message ? standingsProblem(message) : ''
 })
-const empty = computed(() => scheduleNode.ready.value && participantsNode.ready.value && !problem.value && tables.value.length === 0)
+const empty = computed(() => settingsNode.ready.value && scheduleNode.ready.value && participantsNode.ready.value && !problem.value && tables.value.length === 0)
 
 watch(problem, (message) => {
   if (message) showToast(message, 'error')
 })
 
 onMounted(() => {
+  settingsNode.start()
   scheduleNode.start()
   participantsNode.start()
 })
@@ -104,37 +115,35 @@ function formatAvg(value: number): string {
 </script>
 
 <template>
-  <section class="w-full" aria-labelledby="summer-standings-title">
-    <div class="overflow-hidden rounded-[2rem] border border-amber-500/40 bg-amber-500/10">
-      <div class="flex items-center gap-3 bg-amber-500 px-6 py-4 text-stone-950">
-        <Sun class="size-6 shrink-0" :stroke-width="2.25" aria-hidden="true" />
-        <p class="font-display text-sm font-black uppercase tracking-[0.18em]">
-          Liga Lato
-        </p>
-      </div>
-
-      <div class="p-6 sm:p-8">
-        <h1 id="summer-standings-title" class="font-display text-4xl font-black uppercase italic tracking-tight">
-          Tabela Lato
+  <div class="flex flex-col gap-6" aria-labelledby="summer-standings-title">
+    <header class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="label text-lime">{{ seasonName ? `${seasonName} · Liga Lato` : 'Sezon letni · Liga Lato' }}</p>
+        <h1 id="summer-standings-title" class="mt-2 font-display text-5xl font-black uppercase italic leading-[0.9] sm:text-6xl">
+          Liga <span class="text-glow text-accent">Lato</span>
         </h1>
+      </div>
+    </header>
 
-        <SummerSectionNav current="tabela" />
+    <SummerSectionNav current="tabela" />
 
-        <div v-if="loading" class="mt-8 h-40 animate-pulse rounded-2xl bg-fg/10" aria-hidden="true" />
+    <div class="flex flex-col gap-6">
 
-        <p v-else-if="problem" class="mt-8 rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-600 dark:text-red-300" role="alert">
+        <div v-if="loading" class="h-40 animate-pulse rounded-2xl bg-fg/10" aria-hidden="true" />
+
+        <p v-else-if="problem" class="rounded-2xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-600 dark:text-red-300" role="alert">
           {{ problem }}
         </p>
 
-        <p v-else-if="empty" class="mt-8 rounded-2xl border border-line px-4 py-3 text-sm text-muted">
-          Tabela Ligi Lato jest jeszcze pusta.
+        <p v-else-if="empty" class="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-muted">
+          Tabela pojawi się po losowaniu grup.
         </p>
 
-        <div v-else class="mt-8 flex flex-col gap-6">
+        <div v-else class="flex flex-col gap-6">
           <article
             v-for="table in tables"
             :key="table.id"
-            class="overflow-hidden rounded-2xl border border-amber-500/25 bg-surface"
+            class="overflow-hidden rounded-2xl border border-line bg-surface"
           >
             <h2 v-if="table.title" class="border-b border-line px-4 py-3 font-display text-xl font-black uppercase italic">
               {{ table.title }}
@@ -215,7 +224,6 @@ function formatAvg(value: number): string {
             Kolejność: punkty, różnica legów, wygrane legi, bilans meczów bezpośrednich, średnia.
           </p>
         </div>
-      </div>
     </div>
-  </section>
+  </div>
 </template>

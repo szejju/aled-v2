@@ -23,20 +23,12 @@ interface CupPlayer {
 }
 
 const cupGroupCount = ref<number | null>(null)
-const cupAdvancingSetting = ref<number | null>(null)
-const cupLuckySetting = ref<number | null>(null)
+const cupPlayersPerGroup = ref<number | null>(null)
+const cupGroupsEven = ref(true)
+const advancementSeeded = ref(false)
 const cupKnockoutMsg = ref('')
 const cupKnockoutOk = ref(false)
 const loadingJob = ref<'groups' | 'knockout' | null>(null)
-
-const knockoutFieldSize = computed(() => {
-  if (cupGroupCount.value == null || cupAdvancingSetting.value == null || cupLuckySetting.value == null) return null
-  return cupGroupCount.value * cupAdvancingSetting.value + cupLuckySetting.value
-})
-const knockoutFieldReady = computed(() => {
-  const size = knockoutFieldSize.value
-  return size != null && size >= 2 && (size & (size - 1)) === 0
-})
 const cupStatus = ref('')
 const cupStatusLoad = ref(false)
 const cupStatusMsg = ref('')
@@ -46,14 +38,24 @@ const playersPerGroup = ref(4)
 const advancingPerGroup = ref(2)
 const luckyLosers = ref(0)
 
+const knockoutFieldSize = computed(() => {
+  if (cupGroupCount.value == null) return null
+  if (!wholeNumber(advancingPerGroup.value, 1, 512) || !wholeNumber(luckyLosers.value, 0, 512)) return null
+  return cupGroupCount.value * advancingPerGroup.value + luckyLosers.value
+})
+const knockoutLuckyCap = computed(() => {
+  if (cupGroupCount.value == null || cupPlayersPerGroup.value == null) return null
+  if (!wholeNumber(advancingPerGroup.value, 1, cupPlayersPerGroup.value)) return 0
+  return cupPlayersPerGroup.value > advancingPerGroup.value ? cupGroupCount.value : 0
+})
+const knockoutFieldReady = computed(() => {
+  const size = knockoutFieldSize.value
+  return size != null && size >= 2 && (size & (size - 1)) === 0
+})
+
 const groupDrawSize = computed(() => {
   if (!wholeNumber(numberOfGroups.value, 1, 26) || !wholeNumber(playersPerGroup.value, 2, 64)) return null
   return numberOfGroups.value * playersPerGroup.value
-})
-const groupExitSize = computed(() => {
-  if (groupDrawSize.value == null) return null
-  if (!wholeNumber(advancingPerGroup.value, 1, 512) || !wholeNumber(luckyLosers.value, 0, 512)) return null
-  return numberOfGroups.value * advancingPerGroup.value + luckyLosers.value
 })
 const isLoading = ref(false)
 const groupStageMsg = ref('')
@@ -106,13 +108,27 @@ async function fCupStatus() {
   cupStatusLoad.value = true
   try {
     const db = getDatabaseClient()
-    const snap = await get(dbRef(db, 'cup/settings'))
-    const settings = snap.val()
+    const [settingsSnap, groupsSnap] = await Promise.all([
+      get(dbRef(db, 'cup/settings')),
+      get(dbRef(db, 'cup/groups')),
+    ])
+    const settings = settingsSnap.val()
     const record = settings && typeof settings === 'object' ? settings as Record<string, unknown> : null
+    const groups = groupsSnap.val()
+    const groupRecord = groups && typeof groups === 'object' ? groups as Record<string, unknown> : null
+    const sizes = groupRecord ? Object.values(groupRecord).map(groupMemberCount).filter(size => size > 0) : []
+    const sameSize = sizes.length === 0 || sizes.every(size => size === sizes[0])
     cupStatus.value = typeof record?.status === 'string' ? record.status : ''
-    cupGroupCount.value = integerOrNull(record?.groupCount)
-    cupAdvancingSetting.value = integerOrNull(record?.advancingPerGroup)
-    cupLuckySetting.value = integerOrNull(record?.luckyLosers)
+    cupGroupsEven.value = sameSize
+    cupGroupCount.value = integerOrNull(record?.groupCount) ?? (sizes.length > 0 ? sizes.length : null)
+    cupPlayersPerGroup.value = integerOrNull(record?.playersPerGroup) ?? (sizes.length > 0 ? Math.min(...sizes) : null)
+    if (!advancementSeeded.value) {
+      const savedAdvancing = integerOrNull(record?.advancingPerGroup)
+      const savedLucky = integerOrNull(record?.luckyLosers)
+      if (savedAdvancing != null) advancingPerGroup.value = savedAdvancing
+      if (savedLucky != null) luckyLosers.value = savedLucky
+      advancementSeeded.value = true
+    }
   } catch (err: unknown) {
     cupStatusMsg.value = errorText(err)
   } finally {
@@ -142,6 +158,11 @@ function integerOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) ? value : null
 }
 
+function groupMemberCount(value: unknown): number {
+  const entries = Array.isArray(value) ? value : value && typeof value === 'object' ? Object.values(value) : []
+  return entries.filter(entry => typeof entry === 'string' && entry.trim()).length
+}
+
 async function doDrawCupGroups() {
   if (isLoading.value) return
   groupStageMsg.value = ''
@@ -157,38 +178,10 @@ async function doDrawCupGroups() {
     console.warn('generateCupGroupStage', groupStageMsg.value)
     return
   }
-  if (!wholeNumber(advancingPerGroup.value, 1, 512)) {
-    groupStageOk.value = false
-    groupStageMsg.value = 'Podaj, ilu zawodników awansuje z grupy (min. 1).'
-    console.warn('generateCupGroupStage', groupStageMsg.value)
-    return
-  }
-  if (advancingPerGroup.value > playersPerGroup.value) {
-    groupStageOk.value = false
-    groupStageMsg.value = 'Awans z grupy nie może być większy niż liczba graczy w grupie.'
-    console.warn('generateCupGroupStage', groupStageMsg.value)
-    return
-  }
-  const luckyCap = playersPerGroup.value > advancingPerGroup.value ? numberOfGroups.value : 0
-  if (!wholeNumber(luckyLosers.value, 0, Math.max(luckyCap, 0))) {
-    groupStageOk.value = false
-    groupStageMsg.value = luckyCap > 0
-      ? `Lucky losers: maksymalnie ${luckyCap} (jedno miejsce pod awansem z każdej grupy).`
-      : 'Lucky losers wymagają miejsca pod strefą awansu.'
-    console.warn('generateCupGroupStage', groupStageMsg.value)
-    return
-  }
   const needed = numberOfGroups.value * playersPerGroup.value
   if (needed % 2 !== 0) {
     groupStageOk.value = false
     groupStageMsg.value = `Liczba miejsc (${needed}) musi być parzysta.`
-    console.warn('generateCupGroupStage', groupStageMsg.value)
-    return
-  }
-  const exitSize = numberOfGroups.value * advancingPerGroup.value + luckyLosers.value
-  if (exitSize < 2 || (exitSize & (exitSize - 1)) !== 0) {
-    groupStageOk.value = false
-    groupStageMsg.value = `Wyjście z grup ma ${exitSize} miejsc. Drabinka wymaga potęgi dwójki, np. 4, 8, 16 lub 32.`
     console.warn('generateCupGroupStage', groupStageMsg.value)
     return
   }
@@ -206,8 +199,6 @@ async function doDrawCupGroups() {
     const result = await apiGenerateCupGroups(
       numberOfGroups.value,
       playersPerGroup.value,
-      advancingPerGroup.value,
-      luckyLosers.value,
     )
     groupStageOk.value = true
     groupStageMsg.value = result.message
@@ -226,9 +217,38 @@ async function doDrawCupGroups() {
 async function doGenCupKnockout() {
   if (isLoading.value) return
   cupKnockoutMsg.value = ''
-  if (cupAdvancingSetting.value == null || cupLuckySetting.value == null) {
+  if (cupGroupCount.value == null || cupPlayersPerGroup.value == null) {
     cupKnockoutOk.value = false
-    cupKnockoutMsg.value = 'Brak zapisanej konfiguracji awansu. Najpierw wylosuj fazę grupową.'
+    cupKnockoutMsg.value = 'Najpierw wylosuj fazę grupową.'
+    console.warn('generateCupKnockoutStage', cupKnockoutMsg.value)
+    return
+  }
+  if (!wholeNumber(advancingPerGroup.value, 1, 512)) {
+    cupKnockoutOk.value = false
+    cupKnockoutMsg.value = 'Podaj, ilu zawodników awansuje z grupy (min. 1).'
+    console.warn('generateCupKnockoutStage', cupKnockoutMsg.value)
+    return
+  }
+  if (advancingPerGroup.value > cupPlayersPerGroup.value) {
+    cupKnockoutOk.value = false
+    cupKnockoutMsg.value = 'Awans z grupy nie może być większy niż liczba graczy w grupie.'
+    console.warn('generateCupKnockoutStage', cupKnockoutMsg.value)
+    return
+  }
+  const luckyCap = knockoutLuckyCap.value ?? 0
+  if (!wholeNumber(luckyLosers.value, 0, Math.max(luckyCap, 0))) {
+    cupKnockoutOk.value = false
+    cupKnockoutMsg.value = luckyCap > 0
+      ? `Lucky losers: maksymalnie ${luckyCap} (jedno miejsce pod awansem z każdej grupy).`
+      : 'Lucky losers wymagają miejsca pod strefą awansu.'
+    console.warn('generateCupKnockoutStage', cupKnockoutMsg.value)
+    return
+  }
+  const exitSize = cupGroupCount.value * advancingPerGroup.value + luckyLosers.value
+  if (exitSize < 2 || (exitSize & (exitSize - 1)) !== 0) {
+    cupKnockoutOk.value = false
+    cupKnockoutMsg.value = `Wyjście z grup ma ${exitSize} miejsc. Drabinka wymaga potęgi dwójki, np. 4, 8, 16 lub 32.`
+    console.warn('generateCupKnockoutStage', cupKnockoutMsg.value)
     return
   }
   if (!confirm(KNOCKOUT_WARNING) || !confirm('OSTATECZNE POTWIERDZENIE: ' + KNOCKOUT_WARNING)) return
@@ -236,7 +256,7 @@ async function doGenCupKnockout() {
   isLoading.value = true
   loadingJob.value = 'knockout'
   try {
-    const result = await apiGenerateCupKnockout()
+    const result = await apiGenerateCupKnockout(advancingPerGroup.value, luckyLosers.value)
     cupKnockoutOk.value = true
     cupKnockoutMsg.value = result.message
     console.info('generateCupKnockoutStage', result)
@@ -277,11 +297,11 @@ onMounted(() => {
   <AdminSectionCard
     title="Generator Fazy Grupowej"
     dot-color="bg-purple-500"
-    description="Losuje zapisaną liczbę zawodników do równych grup i układa mecze każdy z każdym. Liczebność grupy, awans oraz lucky losers trafiają do ustawień pucharu."
+    description="Losuje zapisaną liczbę zawodników do równych grup i układa mecze każdy z każdym. Awans i lucky losers nie są tu zapisywane — liczbę można zmienić aż do generowania drabinki."
     class="xl:col-span-2"
   >
     <fieldset :disabled="isLoading" class="disabled:opacity-60">
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="block">
           <span class="label mb-1 block text-muted">Liczba grup</span>
           <input v-model.number="numberOfGroups" type="number" min="1" max="26" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
@@ -290,18 +310,20 @@ onMounted(() => {
           <span class="label mb-1 block text-muted">Graczy w grupie</span>
           <input v-model.number="playersPerGroup" type="number" min="2" max="64" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
         </label>
+      </div>
+      <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="block">
           <span class="label mb-1 block text-muted">Awansuje z grupy</span>
-          <input v-model.number="advancingPerGroup" type="number" min="1" :max="playersPerGroup" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
+          <input :value="advancingPerGroup" type="text" readonly tabindex="-1" class="input w-full cursor-default rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg opacity-70" />
         </label>
         <label class="block">
           <span class="label mb-1 block text-muted">Lucky Losers</span>
-          <input v-model.number="luckyLosers" type="number" min="0" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
+          <input :value="luckyLosers" type="text" readonly tabindex="-1" class="input w-full cursor-default rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg opacity-70" />
         </label>
       </div>
+      <p class="mt-2 text-xs text-muted">Podgląd planu drabinki. Te liczby zmienisz w generatorze fazy pucharowej — losowanie grup ich nie utrwala.</p>
       <p v-if="groupDrawSize != null" class="mt-4 text-xs text-muted">
         Losowanie wymaga dokładnie {{ groupDrawSize }} zapisanych, po {{ playersPerGroup }} w każdej z {{ numberOfGroups }} grup<span v-if="cupRosterReady"> (zapisanych: {{ cupPlayers.length }})</span>.
-        <template v-if="groupExitSize != null"> Wyjście do drabinki: {{ groupExitSize }} — musi być potęgą dwójki.</template>
       </p>
       <p class="mt-4 text-xs text-amber-400/90">Losowanie kasuje obecne grupy, terminarz pucharowy i drabinkę.</p>
       <button
@@ -318,22 +340,33 @@ onMounted(() => {
   <AdminSectionCard
     title="Generator Fazy Pucharowej (Drabinka)"
     dot-color="bg-amber-500"
-    description="Liczy tabele z zakończonych meczów grupowych. Awans i lucky losers bierze z ustawień zapisanych przy losowaniu grup."
+    description="Liczy tabele z zakończonych meczów grupowych. Liczbę awansujących i lucky losers podajesz teraz — można ją zmienić jeszcze po losowaniu grup."
     class="xl:col-span-2"
   >
     <fieldset :disabled="isLoading" class="disabled:opacity-60">
-      <p class="text-sm text-fg">
-        <template v-if="cupAdvancingSetting != null && cupLuckySetting != null">
-          Z grupy awansuje <span class="font-bold">{{ cupAdvancingSetting }}</span>,
-          lucky losers: <span class="font-bold">{{ cupLuckySetting }}</span>.
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label class="block">
+          <span class="label mb-1 block text-muted">Awansuje z grupy</span>
+          <input v-model.number="advancingPerGroup" type="number" min="1" :max="cupPlayersPerGroup ?? undefined" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
+        </label>
+        <label class="block">
+          <span class="label mb-1 block text-muted">Lucky Losers</span>
+          <input v-model.number="luckyLosers" type="number" min="0" :max="knockoutLuckyCap ?? undefined" step="1" class="input w-full rounded-xl border border-line bg-fg/5 px-3 py-2 text-sm text-fg" />
+        </label>
+      </div>
+      <p class="mt-4 text-sm text-fg">
+        <template v-if="cupGroupCount != null && cupPlayersPerGroup != null">
+          Zapisane grupy: <span class="font-bold">{{ cupGroupCount }}</span><template v-if="cupGroupsEven">
+          po <span class="font-bold">{{ cupPlayersPerGroup }}</span>.</template><template v-else>.
+          Najmniejsza ma <span class="font-bold">{{ cupPlayersPerGroup }}</span> graczy.</template>
           <template v-if="knockoutFieldSize != null">
-            Pula: <span class="font-bold">{{ knockoutFieldSize }}</span>.
+            Pula drabinki: <span class="font-bold">{{ knockoutFieldSize }}</span>.
           </template>
         </template>
-        <template v-else>Brak zapisanej konfiguracji awansu. Najpierw wylosuj fazę grupową.</template>
+        <template v-else>Najpierw wylosuj fazę grupową. Liczbę awansujących można ustawić już teraz i zmienić do generowania drabinki.</template>
       </p>
       <p v-if="knockoutFieldSize != null && !knockoutFieldReady" class="mt-2 text-xs text-amber-400/90">
-        Pula nie jest potęgą dwójki (4, 8, 16). Zmień awans albo lucky losers i wylosuj grupy ponownie.
+        Pula nie jest potęgą dwójki (4, 8, 16, 32). Zmień awans albo lucky losers — grup nie trzeba losować ponownie.
       </p>
       <p class="mt-4 text-xs text-amber-400/90">Generowanie nadpisuje obecną drabinkę i otwiera fazę pucharową.</p>
       <button

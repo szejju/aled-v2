@@ -37,6 +37,8 @@ export interface MatchEntry {
 interface Props {
   matches: MatchEntry[]
   loading?: boolean
+  heading?: string
+  emptyText?: string
 }
 
 interface Emits {
@@ -47,7 +49,11 @@ interface Emits {
   (e: 'info', message: string): void
 }
 
-const props = withDefaults(defineProps<Props>(), { loading: false })
+const props = withDefaults(defineProps<Props>(), {
+  loading: false,
+  heading: 'Mecze Ligowe',
+  emptyText: 'Brak meczów ligowych',
+})
 const emit = defineEmits<Emits>()
 const skeleton = computed(() => props.loading)
 
@@ -203,7 +209,7 @@ function handleClick(match: MatchEntry) {
   <div class="space-y-4 w-full">
     <h3 class="font-display font-extrabold text-lg uppercase tracking-tight text-fg flex items-center gap-2">
       <span class="w-2.5 h-2.5 bg-lime rounded-full" />
-      Mecze Ligowe
+      {{ heading }}
     </h3>
 
     <template v-if="skeleton">
@@ -213,7 +219,7 @@ function handleClick(match: MatchEntry) {
     </template>
 
     <div v-else-if="matches.length === 0" class="bento rounded-2xl p-6 text-center">
-      <p class="text-xs font-bold text-muted uppercase">Brak meczów ligowych</p>
+      <p class="text-xs font-bold text-muted uppercase">{{ emptyText }}</p>
     </div>
 
     <div v-else class="space-y-2 min-h-[150px]">

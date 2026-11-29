@@ -8,10 +8,10 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import AchievementCabinet from '@/components/player/AchievementCabinet.vue'
 import PlayerCardModal from '@/components/player/PlayerCardModal.vue'
-import ViewDartcounterModal from '@/components/profile/ViewDartcounterModal.vue'
+import PlayerSeasonStatsModal from '@/components/player/PlayerSeasonStatsModal.vue'
 import { getPlayersList, type PlayerListItem } from '@/services/api'
 import { flag } from '@/utils/rtdb'
-import { formatDivisionName, isPlayableDivision } from '@/utils/divisions'
+import { formatDivisionName, isDivisionZero, isPlayableDivision } from '@/utils/divisions'
 
 type FormResult = 'W' | 'D' | 'L' | 'N'
 
@@ -39,7 +39,7 @@ const mainDivisions = computed<{ id: string; label: string }[]>(() => {
   const nums = new Set<string>()
   allRawDivisions.value.forEach((d) => {
     const n = extractDivNum(d.id)
-    if (n) nums.add(n)
+    if (n && n !== '0') nums.add(n)
   })
   return [...nums].sort((a, b) => parseInt(a) - parseInt(b)).map((n) => ({
     id: n,
@@ -86,7 +86,7 @@ onMounted(async () => {
     const uniqueDivs = [...new Set(
       (res.players ?? [])
         .map((p) => p.div)
-        .filter((d): d is string => !!d && !/poczekalnia/i.test(d))
+        .filter((d): d is string => !!d && !/poczekalnia/i.test(d) && !isDivisionZero(d))
     )].sort((a, b) => {
       const na = parseInt(a.replace(/\D/g, ''), 10) || 99
       const nb = parseInt(b.replace(/\D/g, ''), 10) || 99
@@ -101,7 +101,8 @@ onMounted(async () => {
  * ------------------------------------------------------------------ */
 
 // '' = wszyscy; używamy selectedMainDiv zamiast activeDiv
-const isAllActive = computed(() => !selectedMainDiv.value)
+const zeroMode = ref(false)
+const isAllActive = computed(() => !zeroMode.value && !selectedMainDiv.value)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const players = ref<PlayerListItem[]>([])
@@ -132,10 +133,13 @@ function foldName(value: string): string {
  */
 function staysOnRoster(player: PlayerListItem): boolean {
   if (flag(player.isDisqualified)) return false
+  if (zeroMode.value) return isDivisionZero(player.div)
+  if (isDivisionZero(player.div)) return false
   return isPlayableDivision(player.div)
 }
 
 const setDivision = (divId: string) => {
+  zeroMode.value = false
   selectedMainDiv.value = divId
   // Auto-wybór pierwszej grupy, jeśli dywizja ma grupy
   if (availableGroups.value.length > 0) {
@@ -150,6 +154,13 @@ const setGroup = (groupId: string | null) => {
 }
 
 const setAll = () => {
+  zeroMode.value = false
+  selectedMainDiv.value = ''
+  selectedGroup.value = null
+}
+
+const setZero = () => {
+  zeroMode.value = true
   selectedMainDiv.value = ''
   selectedGroup.value = null
 }
@@ -242,7 +253,7 @@ const toModalPlayer = (p: PlayerListItem): ModalPlayer => ({
     pts: 0,
     form: (p.stats?.form ?? []) as FormResult[],
     dpi: p.stats?.dpi ?? 0,
-    doublesPct: 0,
+    doublesPct: p.stats?.doublesPct,
   },
   checkout: p.checkout != null && p.checkout !== '' ? Number(p.checkout) : undefined,
   short: p.short != null && p.short !== '' ? Number(p.short) : undefined,
@@ -280,22 +291,22 @@ const lastFive = (form: FormResult[]): FormResult[] => {
   return dots
 }
 
-const showDcModal = ref(false)
-const dcModalPlayerName = ref('')
-const dcModalLink = ref('')
-
-function dartcounterProfileUrl(value: string): string {
-  const trimmed = value.trim()
-  if (/^https?:\/\//i.test(trimmed)) return trimmed
-  if (/^\/\//.test(trimmed)) return `https:${trimmed}`
-  if (/dartcounter\./i.test(trimmed)) return `https://${trimmed}`
-  return `https://dartcounter.com/de/profile/${trimmed}`
+interface StatsPlayer {
+  id: string
+  firstName: string
+  lastName: string
+  div?: string
 }
 
-function openDcModal(name: string, dartcounter: string) {
-  dcModalPlayerName.value = name
-  dcModalLink.value = dartcounterProfileUrl(dartcounter)
-  showDcModal.value = true
+const statsPlayer = ref<StatsPlayer | null>(null)
+
+function showStats(player: PlayerListItem) {
+  statsPlayer.value = {
+    id: player.id,
+    firstName: player.firstName,
+    lastName: player.lastName,
+    div: player.div,
+  }
 }
 </script>
 
@@ -309,10 +320,6 @@ function openDcModal(name: string, dartcounter: string) {
           Zawodnicy <span class="text-glow text-accent">Ligi</span>
         </h1>
       </div>
-      <p class="max-w-sm text-sm leading-relaxed text-muted">
-        Lista zawodników ALED z podziałem na dywizje. Sprawdź Power Ranking, średnią,
-        formę oraz Gablotę Osiągnięć każdego gracza.
-      </p>
     </header>
 
     <!-- Filtry dywizji -->
@@ -335,6 +342,14 @@ function openDcModal(name: string, dartcounter: string) {
         :class="selectedMainDiv === div.id ? 'bg-lime text-on-lime' : 'bg-surface-2 text-muted hover:text-fg'"
       >
         {{ div.label }}
+      </button>
+      <button
+        type="button"
+        class="rounded-full px-4 py-2 font-display text-sm font-bold uppercase tracking-[0.1em] transition-colors"
+        :class="zeroMode ? 'bg-sky-500 text-white' : 'bg-surface-2 text-muted hover:text-fg'"
+        @click="setZero()"
+      >
+        Dywizja 0
       </button>
       <label class="relative ml-auto min-w-48 flex-1 sm:max-w-xs">
         <span class="sr-only">Szukaj zawodnika po imieniu lub nazwisku</span>
@@ -484,11 +499,11 @@ function openDcModal(name: string, dartcounter: string) {
             Profil
           </button>
           <button
-            v-if="player.dartcounter"
-            @click="openDcModal(player.firstName + ' ' + player.lastName, player.dartcounter)"
+            type="button"
+            @click="showStats(player)"
             class="flex-1 rounded-lg border border-line px-4 py-2.5 text-sm font-bold uppercase text-fg transition-colors hover:border-lime"
           >
-            Mecze
+            Statystyki
           </button>
         </div>
       </article>
@@ -500,12 +515,9 @@ function openDcModal(name: string, dartcounter: string) {
       @close="selectedPlayer = null"
     />
 
-    <!-- Modal Dartcounter -->
-    <ViewDartcounterModal
-      :link="dcModalLink"
-      :player-name="dcModalPlayerName"
-      @close="showDcModal = false"
-      v-if="showDcModal"
+    <PlayerSeasonStatsModal
+      :player="statsPlayer"
+      @close="statsPlayer = null"
     />
   </div>
 </template>
