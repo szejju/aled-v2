@@ -172,12 +172,12 @@ watch(() => userData.value?.uid ?? '', () => { void loadSummerStatus() }, { imme
 
           <div v-if="isEnrolled" class="inline-flex items-center justify-center gap-2 rounded-xl border border-lime/30 bg-lime/10 px-4 py-3 text-xs font-extrabold uppercase text-lime w-full">Zapisany na Sezon {{ targetSeason }}</div>
           <div v-else-if="signupPhase === 'before'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy od {{ formatPl(signupStart) }}</div>
-          <div v-else-if="signupPhase === 'after'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy zakonczone</div>
-          <div v-else-if="signupPhase === 'unset'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie sa otwarte</div>
+          <div v-else-if="signupPhase === 'after'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy zakonczońe</div>
+          <div v-else-if="signupPhase === 'unset'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie są otwarte</div>
           <div v-else-if="!isFullyVerified" class="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-extrabold uppercase text-red-400 w-full">Wymagana Weryfikacja</div>
           <button v-else type="button" :disabled="enrolling" @click="emit('enroll')"
             class="w-full bg-lime hover:bg-lime/90 text-on-lime py-3 px-5 text-xs font-bold uppercase tracking-wider rounded-2xl transition-all disabled:opacity-50">
-            {{ enrolling ? 'Zapisuję...' : `Zapisz sie na Sezon ${targetSeason}` }}
+            {{ enrolling ? 'Zapisuję...' : `Zapisz się na Sezon ${targetSeason}` }}
           </button>
         </template>
       </div>
@@ -192,8 +192,8 @@ watch(() => userData.value?.uid ?? '', () => { void loadSummerStatus() }, { imme
         </template>
         <template v-else>
           <div v-if="isWaitingRoom" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Niedostępne w Poczekalni</div>
-          <div v-else-if="cupStatus === 'groups'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-3 text-xs font-extrabold uppercase text-purple-400 w-full"><span>●</span> Faza grupowa</div>
-          <div v-else-if="cupStatus === 'knockout'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-3 text-xs font-extrabold uppercase text-purple-400 w-full"><span>●</span> Drabinka</div>
+          <div v-else-if="cupStatus === 'groups'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-3 text-xs font-extrabold uppercase text-purple-400 w-full"><span>●</span> Faza Grupowa</div>
+          <div v-else-if="cupStatus === 'knockout'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-3 text-xs font-extrabold uppercase text-purple-400 w-full"><span>●</span> Faza Pucharowa</div>
           <div v-else-if="cupStatus === 'closed' || cupPhase === 'after_closed'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zakonczony</div>
           <div v-else-if="cupOpen" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase w-full text-fg">Przed startem</div>
           <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Nieaktywny</div>
@@ -201,10 +201,10 @@ watch(() => userData.value?.uid ?? '', () => { void loadSummerStatus() }, { imme
           <div v-if="isWaitingRoom" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy niedostępne</div>
           <div v-else-if="cupEnrolled" class="inline-flex items-center justify-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-3 text-xs font-extrabold uppercase text-purple-400 w-full">Zapisany do pucharu</div>
           <button v-else-if="cupOpen && isFullyVerified" type="button" @click="emit('join-cup')"
-            class="w-full bg-purple-500 hover:bg-purple-400 text-white py-3 px-5 text-xs font-bold uppercase tracking-wider rounded-2xl transition-all">Zapisz sie do pucharu</button>
+            class="w-full bg-purple-500 hover:bg-purple-400 text-white py-3 px-5 text-xs font-bold uppercase tracking-wider rounded-2xl transition-all">Zapisz się do pucharu</button>
           <div v-else-if="cupOpen" class="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs font-extrabold uppercase text-red-400 w-full">Wymagana Weryfikacja</div>
           <div v-else-if="cupStatus === 'closed' || cupPhase === 'after_closed'" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy zamkniete</div>
-          <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie sa otwarte</div>
+          <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie są otwarte</div>
         </template>
       </div>
     </div>
@@ -226,9 +226,9 @@ watch(() => userData.value?.uid ?? '', () => { void loadSummerStatus() }, { imme
           <div v-if="summerEnrolled" class="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-extrabold uppercase text-amber-300 w-full">Zapisany</div>
           <button v-else-if="summerCanJoin" type="button" :disabled="summerEnrolling" @click="joinSummer"
             class="w-full bg-amber-500 hover:bg-amber-400 text-stone-950 py-3 px-5 text-xs font-bold uppercase tracking-wider rounded-2xl transition-all disabled:opacity-50">
-            {{ summerEnrolling ? 'Zapisuję...' : 'Zapisz sie' }}
+            {{ summerEnrolling ? 'Zapisuję...' : 'Zapisz się' }}
           </button>
-          <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie sa otwarte</div>
+          <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase text-muted w-full">Zapisy nie są otwarte</div>
         </template>
       </div>
     </div>

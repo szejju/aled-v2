@@ -299,13 +299,21 @@ onUnmounted(() => {
     <div class="bento force-dark flex h-full flex-col p-5">
       <h2 class="font-display text-2xl font-black uppercase italic">Partnerzy</h2>
       <div class="flex flex-1 items-center justify-center py-3">
-        <img
-          src="/images/bestdarts.png"
-          alt="BestDarts"
-          class="max-h-24 w-full object-contain lg:max-h-28"
-          width="393"
-          height="338"
-        />
+        <a
+          href="https://bestdarts.pl/"
+          target="_blank"
+          rel="noopener"
+          class="block w-full rounded-lg outline-none transition hover:opacity-90 focus-visible:ring-2 focus-visible:ring-lime"
+          aria-label="BestDarts — otwiera się w nowej karcie"
+        >
+          <img
+            src="/images/bestdarts.png"
+            alt=""
+            class="max-h-24 w-full object-contain lg:max-h-28"
+            width="393"
+            height="338"
+          />
+        </a>
       </div>
       <p class="text-center font-sans text-[11px] font-semibold uppercase leading-snug tracking-[0.12em] text-muted">
         6% rabatu z kodem:

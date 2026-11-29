@@ -59,6 +59,13 @@ export function roundWindowFromStart(leagueStart: string, round: number): { star
   return roundWindowMs(startMs, round)
 }
 
+/** Numer kolejki, której okno zawiera `now`. Null przed startem sezonu albo przy nieczytelnej dacie. */
+export function roundNumberAt(leagueStart: string, now: number): number | null {
+  const startMs = parseLeagueStartMs(leagueStart)
+  if (startMs == null || !Number.isFinite(now) || now < startMs) return null
+  return Math.floor((now - startMs) / ROUND_MS) + 1
+}
+
 /** Termin z inputów date/time, liczony jak w Warszawie, nie jak w strefie przeglądarki. */
 export function proposalInstant(date: string, time: string): number | null {
   return zonedDateTimeToUtc(date, time)

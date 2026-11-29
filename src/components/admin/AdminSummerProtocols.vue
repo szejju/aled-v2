@@ -115,7 +115,7 @@ onMounted(() => {
       <span class="label rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] text-amber-400">{{ queue.length }} oczekujących</span>
     </template>
     <p class="mb-4 text-xs text-muted">
-      Gracz zgłasza wynik dopiero po zaakceptowanym terminie. Dopiero akceptacja tutaj wpisuje go do tabeli Ligi Lato i ostatnich wyników. Bez DPI.
+      Gracz zgłasza wynik dopiero po zaakceptowanym terminie. Dopiero akceptacja tutaj wpisuje go do tabeli Ligi Lato i ostatnich wyników.
     </p>
     <p v-if="protocolError" class="mb-3 text-sm font-bold text-red-400">{{ protocolError }}</p>
     <p v-else-if="!protocolReady" class="text-xs italic text-muted">Wczytywanie protokołów...</p>

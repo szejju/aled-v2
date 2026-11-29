@@ -5,7 +5,7 @@
  * Backend zwraca gotowy, pogrupowany po kolejkach terminarz:
  *   schedule: [{ round, roundTitle, matches: [{ ..., badgeState, hasScore }] }]
  */
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { ChevronDown } from 'lucide-vue-next'
 import { get, ref as dbRef } from 'firebase/database'
 import MatchDetailsModal from '@/components/schedule/MatchDetailsModal.vue'
@@ -13,7 +13,7 @@ import { getDivisionZeroSchedule, getSchedule, getPlayersList, type ScheduleMatc
 import { isDivisionZero } from '@/utils/divisions'
 import { listedScore } from '../../functions/src/league/walkover.ts'
 import { getDatabaseClient } from '@/services/firebase'
-import { formatWarsawDate, isoToEuropean, roundWindowFromStart } from '@/utils/roundWindow'
+import { formatWarsawDate, isoToEuropean, roundNumberAt, roundWindowFromStart } from '@/utils/roundWindow'
 import { publicStoredName } from '@/utils/playerName'
 
 interface DivisionTab {
@@ -88,6 +88,7 @@ function readLeagueStart(value: unknown): string {
 }
 
 const leagueStart = ref<string | null>(null)
+const leagueStartReady = ref(false)
 
 /** Start sezonu: aktualne ustawienia, potem starsze pola. */
 async function fetchLeagueStart() {
@@ -103,6 +104,8 @@ async function fetchLeagueStart() {
     leagueStart.value = start || null
   } catch {
     leagueStart.value = null
+  } finally {
+    leagueStartReady.value = true
   }
 }
 
@@ -341,15 +344,61 @@ watch([selectedMainDiv, selectedGroup], () => {
   closeJumpMenu()
 })
 
+let autoScrollToken = 0
+
 onUnmounted(() => {
   document.removeEventListener('pointerdown', onPointerDownOutside)
   document.removeEventListener('keydown', onJumpKeydown)
+  autoScrollToken += 1
 })
+
+const scrollMotion = (): ScrollBehavior =>
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
 
 const jumpToRound = (round: string) => {
   closeJumpMenu()
-  document.getElementById(roundAnchorId(round))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  document.getElementById(roundAnchorId(round))?.scrollIntoView({ behavior: scrollMotion(), block: 'start' })
 }
+
+/**
+ * Kolejka z okna kalendarzowego obejmującego dziś.
+ * Po ostatniej kolejce zostajemy na niej. Przed startem sezonu — brak celu.
+ * Pierwsza kolejka jest już na górze listy, więc nie ruszamy scrolla.
+ */
+function activeRoundId(now = Date.now()): string | null {
+  const start = leagueStart.value
+  if (!start) return null
+  const live = roundNumberAt(start, now)
+  if (live == null) return null
+  const numbered = sortedRounds.value.filter((round) => /^\d+$/.test(round))
+  if (numbered.length === 0) return null
+  const exact = numbered.find((round) => Number(round) === live)
+  const target = exact ?? [...numbered].reverse().find((round) => Number(round) <= live)
+  if (!target || target === numbered[0]) return null
+  return target
+}
+
+function scrollToActiveRound() {
+  if (isBarrageMode.value || isZeroMode.value || loading.value || !leagueStartReady.value) return
+  const round = activeRoundId()
+  if (!round) return
+  const token = ++autoScrollToken
+  void nextTick(() => {
+    if (token !== autoScrollToken) return
+    if (loading.value || isBarrageMode.value || isZeroMode.value) return
+    // W ukrytej karcie animacja `smooth` w ogóle nie startuje, więc lądujemy od razu.
+    const behavior: ScrollBehavior = document.hidden ? 'instant' : scrollMotion()
+    document.getElementById(roundAnchorId(round))?.scrollIntoView({ behavior, block: 'start' })
+  })
+}
+
+watch(loading, (isLoading) => {
+  if (!isLoading) scrollToActiveRound()
+})
+
+watch(leagueStartReady, (ready) => {
+  if (ready) scrollToActiveRound()
+})
 
 /** Mapa kolejka -> mecze (do iteracji w szablonie). */
 const groupedByRound = computed<Record<string, ScheduleMatch[]>>(() => {

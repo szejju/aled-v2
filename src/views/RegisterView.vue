@@ -183,7 +183,7 @@ async function handleRegister() {
 
         <!-- Nick (DartCounter) -->
         <label class="flex flex-col gap-1.5">
-          <span class="label text-muted">Nick (DartCounter) *</span>
+          <span class="label text-muted">Nick *</span>
           <input
             v-model.trim="nick"
             type="text"
