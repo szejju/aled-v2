@@ -170,6 +170,11 @@ function proposalLine(match: MatchEntry): string {
   return ''
 }
 
+function roundBadge(round: string): string {
+  const text = round.trim()
+  return /^\d+$/.test(text) ? `K${text}` : text
+}
+
 function actionLabel(match: MatchEntry): string {
   if (match.status === 'unscheduled') return 'Ustal'
   if (match.status === 'waiting_decision' || (match.status === 'proposed' && !match.isProposer)) return 'Odpowiedz'
@@ -233,7 +238,7 @@ function handleClick(match: MatchEntry) {
       >
         <div class="flex items-center justify-between gap-3">
           <div class="flex items-center gap-3 min-w-0">
-            <span v-if="match.round" class="bg-surface-2 text-muted font-black text-[10px] uppercase px-2 py-1 rounded shadow-inner min-w-[28px] text-center">K{{ match.round }}</span>
+            <span v-if="match.round" class="bg-surface-2 text-muted font-black text-[10px] uppercase px-2 py-1 rounded shadow-inner min-w-[28px] whitespace-nowrap text-center">{{ roundBadge(match.round) }}</span>
             <span :class="[
               'w-2 h-2 rounded-full flex-shrink-0',
               match.status === 'completed' ? (match.isWalkover || match.isDoubleWO ? 'bg-red-500' : 'bg-muted')

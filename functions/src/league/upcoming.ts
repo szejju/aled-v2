@@ -55,6 +55,7 @@ interface RawFixture {
   walkoverPlayerId?: string
   bestOf?: unknown
   isPlayoff?: boolean
+  isKnockout?: boolean
   status?: string
   timestamp?: number | null
   verifiedAt?: number | null
@@ -115,6 +116,21 @@ function agreedStamp(match: RawFixture): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed
 }
 
+/** Litera grupy pucharu. „Finał” i „Runda 1” to faza KO, nie grupa. */
+function isCupGroupCode(value: string): boolean {
+  return /^[A-Z]$/i.test(value.replace(/^grupa\s+/i, ''))
+}
+
+function cupRoundLabel(id: string, match: RawFixture, group: string): string | number {
+  const stage = group.replace(/^grupa\s+/i, '')
+  const knockout = match.isKnockout === true
+    || id.startsWith('CUP-KO-')
+    || (stage !== '' && !isCupGroupCode(stage))
+  if (knockout) return stage || (match.round ?? '')
+  if (stage) return `Grupa ${stage}`
+  return match.round ?? ''
+}
+
 function summerRoundLabel(match: RawFixture): string {
   const group = typeof match.group === 'string' ? match.group.trim() : ''
   const parts = [
@@ -151,7 +167,7 @@ function toListed(id: string, match: RawFixture, source: 'league' | 'cup' | 'sum
     round: source === 'summer'
       ? summerRoundLabel(match)
       : source === 'cup'
-        ? (group ? `Grupa ${group}` : (match.round ?? ''))
+        ? cupRoundLabel(id, match, group)
         : (match.round ?? ''),
     p1Name: match.p1Name,
     p2Name: match.p2Name,

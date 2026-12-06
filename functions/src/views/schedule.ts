@@ -2,6 +2,7 @@
 import * as functions from 'firebase-functions';
 import { db } from '../database/connection.js';
 import { isDivisionZero } from '../league/divisionZero.js';
+import { PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffRoundTitle, playoffStage } from '../league/playoff.js';
 import { playerDirectory } from '../players/publicName.js';
 import { isSingleWalkover, listedScore } from '../league/walkover.js';
 
@@ -43,7 +44,8 @@ export const getSchedule = functions.https.onCall(async (request) => {
     const groupedByRound: Record<string, any[]> = {};
 
     divMatches.forEach(m => {
-      const r = m.round || 1;
+      const stage = playoffStage(m.round);
+      const r = stage === 'semifinal' ? PLAYOFF_SEMIFINAL : stage === 'final' ? PLAYOFF_FINAL : (m.round || 1);
       if (!groupedByRound[r]) groupedByRound[r] = [];
 
       // Formatowanie daty propozycji, jeśli istnieje timestamp
@@ -75,6 +77,7 @@ export const getSchedule = functions.https.onCall(async (request) => {
 
       groupedByRound[r].push({
         ...m,
+        round: r,
         score1: hasScore && scores ? scores.score1 : m.score1,
         score2: hasScore && scores ? scores.score2 : m.score2,
         isWalkover: singleWalkover || m.isWalkover === true,
@@ -89,22 +92,25 @@ export const getSchedule = functions.https.onCall(async (request) => {
       });
     });
 
-    // 4. Sortujemy kolejki (numeryczne pierwsze, tekstowe na końcu)
+    // 4. Kolejki numerowane, potem półfinał i finał, reszta tekstu na końcu.
+    const roundRank = (roundKey: string): number => {
+      const stage = playoffStage(roundKey);
+      if (stage === 'semifinal') return 1_000_000;
+      if (stage === 'final') return 1_000_001;
+      const num = parseInt(roundKey, 10);
+      if (!isNaN(num)) return num;
+      return 2_000_000;
+    };
     const sortedRounds = Object.keys(groupedByRound).sort((a, b) => {
-      const numA = parseInt(a, 10);
-      const numB = parseInt(b, 10);
-      const isNumA = !isNaN(numA);
-      const isNumB = !isNaN(numB);
-      if (isNumA && isNumB) return numA - numB;
-      if (isNumA && !isNumB) return -1;
-      if (!isNumA && isNumB) return 1;
-      return a.localeCompare(b);
+      const rank = roundRank(a) - roundRank(b);
+      if (rank !== 0) return rank;
+      return a.localeCompare(b, 'pl');
     });
 
     // 5. Zwracamy pogrupowany terminarz
     const structuredSchedule = sortedRounds.map(roundKey => ({
       round: roundKey,
-      roundTitle: isNaN(parseInt(roundKey, 10)) ? roundKey : `Kolejka ${roundKey}`,
+      roundTitle: playoffRoundTitle(roundKey) ?? (isNaN(parseInt(roundKey, 10)) ? roundKey : `Kolejka ${roundKey}`),
       matches: groupedByRound[roundKey]
     }));
 

@@ -25,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [level: string]
   remove: [level: string]
+  draw: [level: string]
 }>()
 
 /** Więcej kafelków i tak nie mieści się w rzędzie — resztę zbija jeden kafelek. */
@@ -207,7 +208,15 @@ const rows = computed(() => {
               limit {{ plural(row.tier.playersLimit, 'miejsce', 'miejsca', 'miejsc') }}
             </p>
           </div>
-          <div class="flex shrink-0 items-center gap-3">
+          <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              class="rounded-full border border-lime/40 bg-lime/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-widest text-lime hover:bg-lime/20"
+              :aria-label="`Losuj grupy dywizji ${row.tier.level}`"
+              @click.stop="emit('draw', row.tier.level)"
+            >
+              🎲 Losuj grupy
+            </button>
             <button
               type="button"
               class="text-[10px] font-bold uppercase tracking-widest text-indigo-300 hover:text-indigo-200"

@@ -74,6 +74,12 @@
       "currentSeason": { ".read": true },
       "rules": { ".read": true },
       "leagueStructure": { ".read": true },
+      "groupDrawDrafts": {
+        ".read": "auth != null && auth.token.admin == true"
+      },
+      "nextSeasonDraw": {
+        ".read": "auth != null && auth.token.admin == true"
+      },
       "socialStats": { ".read": true },
       "summerLeagueStatus": { ".read": true },
       "scheduleDates": { ".read": true },

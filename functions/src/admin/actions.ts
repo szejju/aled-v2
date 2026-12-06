@@ -17,8 +17,10 @@ import {
 } from "../league/playerAchievements.js";
 import { buildSeasonSnapshot } from "../league/seasonSnapshot.js";
 import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, clearDivisionZeroPair, divisionZeroPairKey, isDivisionZero } from "../league/divisionZero.js";
+import { nextSeasonDivByPlayer } from "../league/groupDrawStore.js";
 import { parseAverage } from "../matches/protocolRules.js";
 import { buildDivisionZeroTable } from "../division0/table.js";
+import { PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffStage, settlePlayoffBracket } from "../league/playoff.js";
 import { chosenWalkoverMargin, CUP_WALKOVER_SETS, scoresForWinner } from "../league/walkover.js";
 import { buildSummerStandings } from "../summer_league/actions.js";
 import { summerMatchKey } from "../summer_league/scoreRules.js";
@@ -136,6 +138,10 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
     if (sourcePath === "cup/schedule") {
       const freshSnap = await matchRef.once('value');
       await processKnockoutAdvancement(database, matchId, freshSnap.val());
+    }
+
+    if (sourcePath === "schedule") {
+      await settlePlayoffBracket(database, matchData);
     }
 
     return { success: true, message: "Wynik zatwierdzony pomyślnie." };
@@ -1186,6 +1192,7 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
     } else if (!isCupMatch && !divisionZero) {
       await recalculatePlayerGlobalStats(database, match.p1Id);
       await recalculatePlayerGlobalStats(database, match.p2Id);
+      await settlePlayoffBracket(database, match);
     }
 
     if (divisionZero) {
@@ -1437,6 +1444,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       snapStructure,
       snapDivisionSettings,
       snapDivisionZero,
+      snapNextDraw,
     ] = await Promise.all([
       database.ref("players").once("value"),
       database.ref("schedule").once("value"),
@@ -1445,9 +1453,11 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       database.ref("settings/leagueStructure").once("value"),
       database.ref("divisionsSettings").once("value"),
       database.ref(DIVISION_ZERO_SCHEDULE).once("value"),
+      database.ref("settings/nextSeasonDraw").once("value"),
     ]);
 
     const playersData = asRecord(snapPlayers.val());
+    const nextDiv = nextSeasonDivByPlayer(snapNextDraw.val());
     const scheduleData = asRecord(snapSchedule.val());
     const divisionZeroSchedule = asRecord(snapDivisionZero.val());
     const cupData = asRecord(snapCup.val());
@@ -1467,11 +1477,13 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       updates[`players/${playerId}/max`] = 0;
       updates[`players/${playerId}/checkout`] = 0;
       updates[`players/${playerId}/short`] = 0;
-      updates[`players/${playerId}/div`] = "POCZEKALNIA";
+      updates[`players/${playerId}/div`] = nextDiv.get(playerId) ?? "POCZEKALNIA";
       updates[`players/${playerId}/penalties`] = null;
       updates[`players/${playerId}/penaltyPoints`] = null;
     });
 
+    updates["settings/nextSeasonDraw"] = null;
+    updates["settings/groupDrawDrafts"] = null;
     updates["schedule"] = null;
     updates["division0"] = null;
     updates["cup"] = null;
@@ -1622,6 +1634,10 @@ export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => 
     );
   }
 
+  if (!divisionZero && before && typeof before === "object") {
+    await settlePlayoffBracket(db(), before);
+  }
+
   return { success: true, message: 'Obustronny walkower zapisany.' };
 });
 
@@ -1719,27 +1735,54 @@ export const generatePlayoffsAdmin = functions.https.onCall(async (request) => {
   if (!uid || !(await verifyAdmin(uid)))
     throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
   const { target, matches } = request.data;
-  if (!target || !Array.isArray(matches))
-    throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane.');
+  const targetText = typeof target === "string" ? target.trim() : "";
+  if (!targetText || !Array.isArray(matches) || matches.length === 0) {
+    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+  }
 
   const database = db();
-  const updates: any = {};
-  matches.forEach((m: any) => {
-    const key = database.ref('schedule').push().key;
+  const updates: Record<string, unknown> = {};
+  for (const raw of matches) {
+    if (!raw || typeof raw !== "object") {
+      throw new functions.https.HttpsError("invalid-argument", "Nieprawidłowa para barażowa.");
+    }
+    const row = raw as {
+      round?: unknown;
+      p1Id?: unknown;
+      p1Name?: unknown;
+      p2Id?: unknown;
+      p2Name?: unknown;
+    };
+    const stage = playoffStage(row.round);
+    if (!stage) {
+      throw new functions.https.HttpsError("invalid-argument", "Runda barażu musi być półfinałem albo finałem.");
+    }
+    const p1Id = typeof row.p1Id === "string" ? row.p1Id.trim() : "";
+    const p2Id = typeof row.p2Id === "string" ? row.p2Id.trim() : "";
+    if (!p1Id || !p2Id || p1Id === p2Id) {
+      throw new functions.https.HttpsError("invalid-argument", "Wybierz dwóch różnych graczy.");
+    }
+    const key = database.ref("schedule").push().key;
+    if (!key) {
+      throw new functions.https.HttpsError("internal", "Nie udało się utworzyć meczu barażowego.");
+    }
+    const p1Name = typeof row.p1Name === "string" && row.p1Name.trim() ? row.p1Name.trim() : p1Id;
+    const p2Name = typeof row.p2Name === "string" && row.p2Name.trim() ? row.p2Name.trim() : p2Id;
     updates[`schedule/${key}`] = {
-      div: `BARAŻ O ${target.toUpperCase()}`,
-      round: m.round,
-      p1Id: m.p1Id,
-      p1Name: m.p1Name,
-      p2Id: m.p2Id,
-      p2Name: m.p2Name,
+      div: `BARAŻ O ${targetText.toUpperCase()}`,
+      round: stage === "semifinal" ? PLAYOFF_SEMIFINAL : PLAYOFF_FINAL,
+      p1Id,
+      p1Name,
+      p2Id,
+      p2Name,
       isPlayoff: true,
+      status: "upcoming",
       timestamp: admin.database.ServerValue.TIMESTAMP,
     };
-  });
+  }
 
   await database.ref().update(updates);
-  return { success: true, message: `Baraże o ${target} wygenerowane!` };
+  return { success: true, message: `Baraże o ${targetText.toUpperCase()} wygenerowane.` };
 });
 
 // ---- manageSummerLeagueSettings (ustawienia Ligi Lato) ----------------------

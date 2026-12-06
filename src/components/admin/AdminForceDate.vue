@@ -5,6 +5,7 @@ import Time24Input from '@/components/ui/Time24Input.vue'
 import { forceMatchDateAdmin } from '@/services/api'
 import { errorText } from '@/utils/errorText'
 import { extractDivisionNumber, isBarrageDivision } from '@/utils/divisions'
+import { playoffRoundTitle } from '@/utils/playoffRound'
 import AdminSectionCard from './shared/AdminSectionCard.vue'
 
 const props = defineProps<{
@@ -276,7 +277,7 @@ function matchLabel(match: ScheduleRow): string {
 
 function roundLabel(value: string): string {
   if (value === '—') return 'Bez kolejki'
-  return /^\d+$/.test(value) ? `Kolejka ${value}` : value
+  return playoffRoundTitle(value) ?? (/^\d+$/.test(value) ? `Kolejka ${value}` : value)
 }
 
 function groupLabel(value: string): string {

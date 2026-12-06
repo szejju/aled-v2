@@ -22,7 +22,9 @@ import RulesModal from '@/components/ui/RulesModal.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ActionModal from '@/components/modals/ActionModal.vue'
 import ArchiveSeasonModal from '@/components/admin/shared/ArchiveSeasonModal.vue'
+import GroupDrawModal from '@/components/admin/GroupDrawModal.vue'
 import { useAuthModal } from '@/composables/useAuthModal'
+import type { DrawEntrant, GroupDrawDraft } from '@/utils/groupDraw'
 
 const dummyMatch = {
   id: 'debug-match-1',
@@ -51,13 +53,16 @@ const dummyDetail = {
 
 const dummyDetailCup = {
   ...dummyDetail,
-  id: 42,
-  round: '1/8',
+  id: 'CUP-KO-R4-M1',
+  div: '',
+  round: 4,
+  group: 'Półfinał',
   score1: 2,
   score2: 1,
   legs1: 8,
   legs2: 7,
-  isPlayoff: true,
+  isKnockout: true,
+  isPlayoff: false,
 }
 
 const dummyDetailSummer = {
@@ -279,6 +284,12 @@ const cards = [
     note: 'Dwa kroki zamknięcia sezonu. Potwierdzenie nie archiwizuje.',
   },
   {
+    id: 'group-draw',
+    group: 'Admin',
+    name: 'GroupDrawModal',
+    note: 'Maszyna losująca grupy. Dywizja 2, 12 zawodników, 3 grupy. Układ koszyków zostaje w tej karcie do odświeżenia. Zastosowanie tylko loguje skład.',
+  },
+  {
     id: 'rules',
     group: 'Powłoka',
     name: 'RulesModal',
@@ -323,6 +334,36 @@ const cards = [
 ] as const
 
 type ModalId = (typeof cards)[number]['id']
+
+const drawPreviewPlayers: DrawEntrant[] = [
+  ['Anna Kowalska', 72.4, 'DYWIZJA 2 GRUPA A'],
+  ['Bartek Rzut', 68.1, 'DYWIZJA 2 GRUPA A'],
+  ['Celina Lot', 64.8, 'DYWIZJA 2 GRUPA A'],
+  ['Damian Trefl', 61.2, 'DYWIZJA 2 GRUPA B'],
+  ['Ewa Miss', 58.6, 'DYWIZJA 2 GRUPA B'],
+  ['Filip Dubel', 55.4, 'DYWIZJA 2 GRUPA B'],
+  ['Gosia Bull', 52.1, 'DYWIZJA 2 GRUPA C'],
+  ['Hubert Set', 49.7, 'DYWIZJA 2 GRUPA C'],
+  ['Iga Szpic', 46.3, 'DYWIZJA 2 GRUPA C'],
+  ['Janek Out', 43.8, 'DYWIZJA 2'],
+  ['Kasia Leg', 40.2, 'DYWIZJA 2'],
+  ['Leon Finish', 37.5, 'DYWIZJA 2'],
+].map(([name, average, divisionLabel], index) => ({
+  id: `draw-${index + 1}`,
+  name: String(name),
+  average: Number(average),
+  averageLabel: 'Średnia z głównej ligi',
+  divisionLabel: String(divisionLabel),
+}))
+
+const drawPreviewExtras: DrawEntrant[] = [
+  { id: 'draw-x1', name: 'Maja Poczekalnia', average: 44.0, averageLabel: 'Średnia ze zgłoszenia', divisionLabel: 'Poczekalnia' },
+  { id: 'draw-x2', name: 'Natan Rezerwa', average: 51.5, averageLabel: 'Średnia ze zgłoszenia', divisionLabel: 'Poczekalnia' },
+  { id: 'draw-x3', name: 'Ola Trójka', average: 63.2, averageLabel: 'Średnia z głównej ligi', divisionLabel: 'DYWIZJA 3 GRUPA A' },
+  { id: 'draw-x4', name: 'Piotr Trójka', average: 59.4, averageLabel: 'Średnia z głównej ligi', divisionLabel: 'DYWIZJA 3 GRUPA A' },
+  { id: 'draw-x5', name: 'Róża Trójka', average: 57.1, averageLabel: 'Średnia z głównej ligi', divisionLabel: 'DYWIZJA 3 GRUPA A' },
+]
+const drawDraft = ref<GroupDrawDraft | null>(null)
 
 const active = ref<ModalId | null>(null)
 const archiveOpen = ref(false)
@@ -558,6 +599,21 @@ onUnmounted(() => {
       v-if="active === 'archive'"
       v-model="archiveOpen"
       @confirm="onArchiveConfirm"
+    />
+
+    <GroupDrawModal
+      v-if="active === 'group-draw'"
+      level="2"
+      :group-count="3"
+      :players="drawPreviewPlayers"
+      :extras="drawPreviewExtras"
+      :stats-ready="true"
+      :draft="drawDraft"
+      :draft-ready="true"
+      :draft-status="drawDraft ? 'saved' : 'idle'"
+      @close="closeQuiet"
+      @layout="drawDraft = $event"
+      @apply="(payload) => logClose('GroupDrawModal', 'apply', payload)"
     />
 
     <EditNickModal

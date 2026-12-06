@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { ScheduleMatch } from '@/services/api'
 import type { Match } from '@/data/league'
+import { playoffRoundTitle } from '@/utils/playoffRound'
 
 const props = defineProps<{
   title?: string
@@ -22,7 +23,7 @@ function roundLabel(round: string | number | undefined): string {
   if (round == null || round === '') return ''
   const text = String(round).trim()
   if (/^\d+$/.test(text)) return `Kolejka ${text}`
-  return text
+  return playoffRoundTitle(text) ?? text
 }
 
 function whenLabel(date?: string | null, time?: string | null): string {

@@ -38,7 +38,8 @@ import EditDartcounterModal from '@/components/profile/EditDartcounterModal.vue'
 import VerificationModal from '@/components/profile/VerificationModal.vue'
 import MatchmakingModal from '@/components/profile/MatchmakingModal.vue'
 import ProfileDivisionZero from '@/components/profile/ProfileDivisionZero.vue'
-import { isPlayableDivision } from '@/utils/divisions'
+import { isBarrageDivision, isPlayableDivision } from '@/utils/divisions'
+import { playoffRoundTitle, playoffStage } from '@/utils/playoffRound'
 import MatchDecisionModal from '@/components/profile/MatchDecisionModal.vue'
 import MatchResultModal from '@/components/schedule/MatchResultModal.vue'
 import MatchDetailsModal from '@/components/schedule/MatchDetailsModal.vue'
@@ -237,51 +238,92 @@ async function fetchTable(div: string) {
 // ─── Mecze ──────────────────────────────────────────────────────────────
 const scheduleLoading = ref(false)
 const leagueMatches = ref<MatchEntry[]>([])
+const barrageMatches = ref<MatchEntry[]>([])
 const detailById = ref<Record<string, Record<string, unknown>>>({})
 
+function isBarrageRow(match: ScheduleMatch): boolean {
+  return match.isPlayoff === true || isBarrageDivision(match.div)
+}
+
+function barrageOrder(round: unknown): number {
+  const stage = playoffStage(round)
+  if (stage === 'semifinal') return 0
+  if (stage === 'final') return 1
+  return 2
+}
+
+function mapToEntry(m: ScheduleMatch, id: string, barrage: boolean): MatchEntry {
+  const isHome = m.p1Id === id
+  const opponent = isHome ? (m.p2Name ?? '?') : (m.p1Name ?? '?')
+  const walkover = isAwardedWalkover(m)
+  const stored = hasStoredScore(m)
+  const official = isOfficialMatchStatus(m.status) || walkover || stored
+  const isProposer = m.proposerId === id || m.proposedBy === id
+  const listed = walkover ? 'completed' : listedMatchStatus(m.status, m.badgeState)
+  const round = barrage
+    ? (playoffRoundTitle(m.round) ?? String(m.round ?? ''))
+    : String(m.round ?? '')
+  return {
+    id: String(m.id),
+    opponent,
+    date: m.displayDate ?? undefined,
+    time: m.displayTime ?? undefined,
+    status: stored && (listed === 'scheduled' || listed === 'unscheduled') ? 'completed' : listed,
+    score1: official ? readScore(m.score1) : null,
+    score2: official ? readScore(m.score2) : null,
+    isHome,
+    round,
+    isProposer,
+    isWalkover: walkover && m.isDoubleWO !== true,
+    isDoubleWO: m.isDoubleWO ?? false,
+    proposedTimestamp: typeof m.proposedTimestamp === 'number' ? m.proposedTimestamp : undefined,
+  }
+}
+
 async function fetchMatches(div: string, id: string) {
-  if (!div || !id) return
+  if (!id) return
   scheduleLoading.value = true
   try {
-    const res = await getSchedule({ division: div })
-    const allMatches: ScheduleMatch[] = res.schedule?.flatMap((r) => r.matches) ?? []
-    const playerMatches = allMatches.filter(
-      (m) => (m.p1Id === id || m.p2Id === id),
-    )
-    function mapToEntry(m: ScheduleMatch): MatchEntry {
-      const isHome = m.p1Id === id
-      const opponent = isHome ? (m.p2Name ?? '?') : (m.p1Name ?? '?')
-      const walkover = isAwardedWalkover(m)
-      const stored = hasStoredScore(m)
-      const official = isOfficialMatchStatus(m.status) || walkover || stored
-      const isProposer = m.proposerId === id || m.proposedBy === id
-      const listed = walkover ? 'completed' : listedMatchStatus(m.status, m.badgeState)
-      return {
-        id: String(m.id),
-        opponent,
-        date: m.displayDate ?? undefined,
-        time: m.displayTime ?? undefined,
-        status: stored && (listed === 'scheduled' || listed === 'unscheduled') ? 'completed' : listed,
-        score1: official ? readScore(m.score1) : null,
-        score2: official ? readScore(m.score2) : null,
-        isHome,
-        round: String(m.round ?? ''),
-        isProposer,
-        isWalkover: walkover && m.isDoubleWO !== true,
-        isDoubleWO: m.isDoubleWO ?? false,
-        proposedTimestamp: typeof m.proposedTimestamp === 'number' ? m.proposedTimestamp : undefined,
-      }
+    const leagueTask = isPlayableDivision(div)
+      ? getSchedule({ division: div })
+      : Promise.resolve(null)
+    const [leagueOutcome, barrageOutcome] = await Promise.allSettled([
+      leagueTask,
+      getSchedule({ division: 'BARAŻ' }),
+    ])
+
+    if (!isPlayableDivision(div)) {
+      leagueMatches.value = []
+    } else if (leagueOutcome.status === 'fulfilled' && leagueOutcome.value) {
+      const allMatches: ScheduleMatch[] = leagueOutcome.value.schedule?.flatMap((r) => r.matches) ?? []
+      const leagueRows = allMatches
+        .filter((m) => (m.p1Id === id || m.p2Id === id) && !isBarrageRow(m) && !m.group)
+        .sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0))
+      for (const match of leagueRows) detailById.value[`league:${match.id}`] = match as unknown as Record<string, unknown>
+      leagueMatches.value = leagueRows.map((match) => mapToEntry(match, id, false))
+    } else if (leagueOutcome.status === 'rejected') {
+      console.error('[ProfileView] fetchMatches:', leagueOutcome.reason)
     }
-    const leagueRows = playerMatches
-      .filter((m) => !m.isPlayoff && !m.group)
-      .sort((a, b) => (Number(a.round) || 0) - (Number(b.round) || 0))
-    for (const match of leagueRows) detailById.value[`league:${match.id}`] = match as unknown as Record<string, unknown>
-    leagueMatches.value = leagueRows.map(mapToEntry)
-  } catch (e) {
-    console.error('[ProfileView] fetchMatches:', e)
+
+    if (barrageOutcome.status === 'fulfilled') {
+      const allMatches: ScheduleMatch[] = barrageOutcome.value.schedule?.flatMap((r) => r.matches) ?? []
+      const rows = allMatches
+        .filter((m) => isBarrageRow(m) && (m.p1Id === id || m.p2Id === id))
+        .sort((a, b) => barrageOrder(a.round) - barrageOrder(b.round))
+      for (const match of rows) detailById.value[`league:${match.id}`] = match as unknown as Record<string, unknown>
+      barrageMatches.value = rows.map((match) => mapToEntry(match, id, true))
+    } else {
+      console.error('[ProfileView] fetchBarrage:', barrageOutcome.reason)
+    }
   } finally {
     scheduleLoading.value = false
   }
+}
+
+async function reloadSchedule() {
+  const id = playerId.value
+  if (!id) return
+  await fetchMatches(playerHeader.value.div ?? '', id)
 }
 
 // ─── Derived ───────────────────────────────────────────────────────
@@ -496,6 +538,7 @@ watch([playerId, seasonReady, currentSeason, authLoading], async ([id, ready, , 
     penaltyLoading.value = false
     penaltyJournal.value = []
     leagueMatches.value = []
+    barrageMatches.value = []
     cupMatches.value = []
     return
   }
@@ -504,13 +547,9 @@ watch([playerId, seasonReady, currentSeason, authLoading], async ([id, ready, , 
   await fetchScheduleDates()
   if (ticket !== profileLoad) return
   const div = playerHeader.value.div
-  if (isPlayableDivision(div)) {
-    fetchTable(div)
-    fetchMatches(div, id)
-  } else {
-    tableEntries.value = []
-    leagueMatches.value = []
-  }
+  if (isPlayableDivision(div)) fetchTable(div)
+  else tableEntries.value = []
+  void fetchMatches(div ?? '', id)
   fetchCupData(id)
   fetchPenalties(id)
 }, { immediate: true })
@@ -629,6 +668,8 @@ const matchmakingModal = ref(false)
 const matchmakingMatchId = ref('')
 const matchmakingOpponent = ref('')
 const matchmakingIsCup = ref(false)
+/** Baraż nie ma okna kolejki. Termin to dowolny przyszły dzień, bez wyjątku. */
+const schedulingOpenDate = ref(false)
 const matchmakingRound = ref('')
 const exceptionSuccessOpen = ref(false)
 const matchmakingSubmitting = ref(false)
@@ -700,6 +741,12 @@ function openProposal(kind: 'league' | 'cup', match: { id: string; isHome: boole
 }
 
 function handleMatchPropose(match: MatchEntry | CupMatchEntry) {
+  schedulingOpenDate.value = false
+  openProposal('league', match, false)
+}
+
+function handleBarragePropose(match: MatchEntry) {
+  schedulingOpenDate.value = true
   openProposal('league', match, false)
 }
 
@@ -721,10 +768,7 @@ async function handleMatchmakingSubmit(data: {
     else showToast(sent.message || 'Propozycja wysłana.', 'success')
     // Odśwież dane meczów
     if (data.isCup) await fetchCupData(playerId.value)
-    else {
-      const div = playerHeader.value.div
-      if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
-    }
+    else await reloadSchedule()
   } catch (e: any) {
     console.error('[ProfileView] proposeMatchDate:', e)
     showToast(errorText(e, 'Błąd wysyłania propozycji.'), 'error')
@@ -741,15 +785,24 @@ function proposalFields(match: { date?: string; time?: string; proposedTimestamp
   return { date: match.date ?? '', time: match.time ?? '' }
 }
 
-function handleMatchDecide(match: MatchEntry | CupMatchEntry) {
+function openDecision(match: MatchEntry | CupMatchEntry, openDate: boolean) {
+  schedulingOpenDate.value = openDate
   const when = proposalFields(match)
   decisionMatchId.value = match.id
-  decisionOpponent.value = match.opponent
+  decisionOpponent.value = liveOpponent('league', match)
   decisionProposedDate.value = when.date
   decisionProposedTime.value = when.time
   decisionIsCup.value = false
   decisionRound.value = match.round ?? ''
   decisionModal.value = true
+}
+
+function handleMatchDecide(match: MatchEntry | CupMatchEntry) {
+  openDecision(match, false)
+}
+
+function handleBarrageDecide(match: MatchEntry) {
+  openDecision(match, true)
 }
 
 function handleCupDecide(match: CupMatchEntry) {
@@ -792,8 +845,7 @@ async function refreshAfterResult() {
     await fetchCupData(playerId.value)
     return
   }
-  const div = playerHeader.value.div
-  if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
+  await reloadSchedule()
 }
 
 async function handleDecision(data: {
@@ -814,10 +866,7 @@ async function handleDecision(data: {
     if (data.action === 'counter' && data.isException) exceptionSuccessOpen.value = true
     else showToast(sent.message || (data.action === 'accept' ? 'Termin zaakceptowany.' : data.action === 'reject' ? 'Spotkanie odrzucone.' : 'Kontrpropozycja wysłana.'), 'success')
     if (data.isCup) await fetchCupData(playerId.value)
-    else {
-      const div = playerHeader.value.div
-      if (isPlayableDivision(div)) await fetchMatches(div, playerId.value)
-    }
+    else await reloadSchedule()
   } catch (e: any) {
     console.error('[ProfileView] respondToMatchDate:', e)
     showToast(errorText(e, 'Błąd akceptowania terminu.'), 'error')
@@ -905,26 +954,40 @@ async function handleDecision(data: {
     <!-- DOLNA SEKCJA: TERMINARZE                                            -->
     <!-- ================================================================ -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start pt-4 border-t border-line/50">
-      <ProfileDivisionZero
-        v-if="!playerLoading && playerId && !inMainLeague"
-        :player-id="playerId"
-        :division="playerHeader.div"
-        :first-name="playerHeader.firstName"
-        :last-name="playerHeader.lastName"
-        :verify-avg="enrollmentData.verifyAvg"
-        :verify-cam="enrollmentData.verifyCam"
-        @joined="playerHeader.div = 'DYWIZJA 0'"
-      />
-      <ProfileMatches
-        v-else
-        :matches="leagueMatches"
-        :loading="playerLoading || scheduleLoading"
-        @propose="handleMatchPropose"
-        @decide="handleMatchDecide"
-        @result="(match) => openMatchResult('league', match.id)"
-        @details="(match) => openMatchDetails('league', match.id)"
-        @info="(message) => showToast(message, 'info')"
-      />
+      <div class="flex flex-col gap-6">
+        <ProfileDivisionZero
+          v-if="!playerLoading && playerId && !inMainLeague"
+          :player-id="playerId"
+          :division="playerHeader.div"
+          :first-name="playerHeader.firstName"
+          :last-name="playerHeader.lastName"
+          :verify-avg="enrollmentData.verifyAvg"
+          :verify-cam="enrollmentData.verifyCam"
+          @joined="playerHeader.div = 'DYWIZJA 0'"
+        />
+        <ProfileMatches
+          v-else
+          :matches="leagueMatches"
+          :loading="playerLoading || scheduleLoading"
+          @propose="handleMatchPropose"
+          @decide="handleMatchDecide"
+          @result="(match) => openMatchResult('league', match.id)"
+          @details="(match) => openMatchDetails('league', match.id)"
+          @info="(message) => showToast(message, 'info')"
+        />
+        <ProfileMatches
+          v-if="barrageMatches.length"
+          heading="Baraże"
+          empty-text="Brak meczów barażowych"
+          :matches="barrageMatches"
+          :loading="playerLoading || scheduleLoading"
+          @propose="handleBarragePropose"
+          @decide="handleBarrageDecide"
+          @result="(match) => openMatchResult('league', match.id)"
+          @details="(match) => openMatchDetails('league', match.id)"
+          @info="(message) => showToast(message, 'info')"
+        />
+      </div>
 
       <ProfileCup
         :matches="cupMatches"
@@ -989,6 +1052,7 @@ async function handleDecision(data: {
       :is-cup="matchmakingIsCup"
       :round="matchmakingRound"
       :league-start="leagueStartDate"
+      :open-date="schedulingOpenDate"
       :submitting="matchmakingSubmitting"
       @close="matchmakingModal = false"
       @submit="handleMatchmakingSubmit"
@@ -1038,6 +1102,7 @@ async function handleDecision(data: {
       :is-cup="decisionIsCup"
       :round="decisionRound"
       :league-start="leagueStartDate"
+      :open-date="schedulingOpenDate"
       :submitting="decisionSubmitting"
       @close="decisionModal = false"
       @decide="handleDecision"

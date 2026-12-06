@@ -15,6 +15,7 @@ import { listedScore } from '../../functions/src/league/walkover.ts'
 import { getDatabaseClient } from '@/services/firebase'
 import { formatWarsawDate, isoToEuropean, roundNumberAt, roundWindowFromStart } from '@/utils/roundWindow'
 import { publicStoredName } from '@/utils/playerName'
+import { playoffRoundTitle, playoffStage } from '@/utils/playoffRound'
 
 interface DivisionTab {
   id: string
@@ -251,16 +252,45 @@ const fetchAllBarrages = async () => {
   }
 }
 
+function canonicalPlayoffRound(round: string): string {
+  const stage = playoffStage(round)
+  if (stage === 'semifinal') return 'półfinał'
+  if (stage === 'final') return 'finał'
+  return round
+}
+
+/** Stary zapis „semifinal” i nowy „półfinał” lądują w jednej sekcji. */
+function coalescePlayoffRounds(blocks: ScheduleRound[]): ScheduleRound[] {
+  const buckets = new Map<string, ScheduleRound>()
+  for (const block of blocks) {
+    const key = canonicalPlayoffRound(block.round)
+    const existing = buckets.get(key)
+    if (existing) {
+      existing.matches.push(...block.matches)
+      continue
+    }
+    buckets.set(key, {
+      ...block,
+      round: key,
+      roundTitle: playoffRoundTitle(key) ?? block.roundTitle,
+      matches: [...block.matches],
+    })
+  }
+  return [...buckets.values()]
+}
+
 /** Widoczne kolejki – liga z API albo wyłącznie pary barażowe. */
 const visibleRounds = computed<ScheduleRound[]>(() => {
   if (!isBarrageMode.value) return rounds.value
-  if (!selectedGroup.value) return allBarrageRounds.value
-  return allBarrageRounds.value
-    .map((r) => ({
-      ...r,
-      matches: r.matches.filter((m) => String(m.div ?? '').trim() === selectedGroup.value),
-    }))
-    .filter((r) => r.matches.length > 0)
+  const blocks = !selectedGroup.value
+    ? allBarrageRounds.value
+    : allBarrageRounds.value
+      .map((r) => ({
+        ...r,
+        matches: r.matches.filter((m) => String(m.div ?? '').trim() === selectedGroup.value),
+      }))
+      .filter((r) => r.matches.length > 0)
+  return coalescePlayoffRounds(blocks)
 })
 
 const emptyScheduleMessage = computed(() =>
@@ -305,8 +335,23 @@ watch(resolvedDivisionId, (id) => {
   if (id) fetchSchedule()
 })
 
-/** Klucze kolejek (już posortowane przez backend). */
-const sortedRounds = computed(() => visibleRounds.value.map((r) => r.round))
+function displayRoundTitle(round: string): string {
+  return playoffRoundTitle(round) ?? (Number.isNaN(parseInt(round, 10)) ? round : `Kolejka ${round}`)
+}
+
+function barrageRoundRank(round: string): number {
+  const stage = playoffStage(round)
+  if (stage === 'semifinal') return 0
+  if (stage === 'final') return 1
+  return 2
+}
+
+/** Klucze kolejek. W barażach półfinał jest przed finałem, także przy starym zapisie po angielsku. */
+const sortedRounds = computed(() => {
+  const keys = visibleRounds.value.map((r) => r.round)
+  if (!isBarrageMode.value) return keys
+  return [...keys].sort((a, b) => barrageRoundRank(a) - barrageRoundRank(b) || a.localeCompare(b, 'pl'))
+})
 
 /** Kotwica sekcji kolejki – stabilne id do „skocz do kolejki”. */
 const roundAnchorId = (round: string): string => {
@@ -584,7 +629,7 @@ const getTimeText = (m: ScheduleMatch) => {
             class="w-full rounded-xl px-3 py-2 text-left font-display text-sm font-bold uppercase tracking-[0.1em] text-muted transition-colors hover:bg-lime hover:text-on-lime"
             @click="jumpToRound(block.round)"
           >
-            {{ block.roundTitle }}
+            {{ displayRoundTitle(block.round) }}
           </button>
         </li>
       </ul>
@@ -618,7 +663,7 @@ const getTimeText = (m: ScheduleMatch) => {
         <!-- Nagłówek kolejki -->
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-display text-xl font-black uppercase italic">
-            {{ isNaN(parseInt(round)) ? round : `Kolejka ${round}` }}
+            {{ displayRoundTitle(round) }}
             <span v-if="roundDateLabel(round)" class="label ml-2 font-sans text-muted">{{ roundDateLabel(round) }}</span>
           </h2>
           <div class="h-px flex-1 rounded-full bg-line opacity-60"></div>

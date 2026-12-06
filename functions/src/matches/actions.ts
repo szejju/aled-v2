@@ -9,6 +9,7 @@ import { db } from "../database/connection.js";
 import * as admin from "firebase-admin";
 import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, divisionZeroPairKey, isDivisionZero } from "../league/divisionZero.js";
 import { parseLeagueStartMs, plausibleLocalTimestamp, roundCalendarBounds } from "../league/roundWindow.js";
+import { isPlayoffRecord } from "../league/playoff.js";
 import { checkoutProblem, isLegalCupSetScore, parseAverage, shortLegMinimum } from "./protocolRules.js";
 
 const CALLABLE_CODES = new Set<FunctionsErrorCode>([
@@ -214,7 +215,8 @@ export const proposeMatchDate = onCall(
         throw new Error("failed-precondition: Ten mecz nie przyjmuje nowej propozycji terminu.");
       }
       const updates = await proposalUpdate(dbRef, playerId, match.round ?? match.roundNum, {
-        date, time, timestamp, isException, exceptionReason, freeDate: divisionZero,
+        date, time, timestamp, isException, exceptionReason,
+        freeDate: divisionZero || isPlayoffRecord(match),
       });
       await mr.update(updates);
 
@@ -290,7 +292,8 @@ export const respondToMatchDate = onCall(
           throw new Error("invalid-argument: Podaj date i godzine kontrpropozycji.");
         }
         const updates = await proposalUpdate(dbRef, playerId, match.round ?? match.roundNum, {
-          date, time, timestamp, isException, exceptionReason, freeDate: divisionZero,
+          date, time, timestamp, isException, exceptionReason,
+          freeDate: divisionZero || isPlayoffRecord(match),
         });
         const nextStamp = updates.proposedTimestamp;
         const currentStamp = typeof match.proposedTimestamp === "number" ? match.proposedTimestamp : Number.NaN;

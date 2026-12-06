@@ -7,6 +7,7 @@ import AdminSectionCard from './shared/AdminSectionCard.vue'
 import { errorText } from '@/utils/errorText'
 import { CUP_WALKOVER_SETS, LEAGUE_WALKOVER_MARGINS } from '../../../functions/src/league/walkover.ts'
 import { parseAverage } from '../../../functions/src/matches/protocolRules.ts'
+import { playoffRoundTitle } from '@/utils/playoffRound'
 import { asRecord, mapEntries, optNum, optStr } from '@/utils/rtdb'
 
 const props = defineProps<{
@@ -301,7 +302,7 @@ function knockoutLabel(match: ScheduleRow): string {
 
 function roundLabel(value: string): string {
   if (value === '—') return 'Bez kolejki'
-  return /^\d+$/.test(value) ? `Kolejka ${value}` : value
+  return playoffRoundTitle(value) ?? (/^\d+$/.test(value) ? `Kolejka ${value}` : value)
 }
 
 function matchLabel(match: ProtocolMatch): string {

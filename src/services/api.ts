@@ -728,6 +728,39 @@ export const massAssignPlayers = makeCallable<
   { success: boolean; message: string }
 >('massAssignPlayers')
 
+export interface SaveGroupDrawDraftPayload {
+  level: string
+  mode: 'pots' | 'open'
+  groupCount: number
+  pots: string[][]
+  pool: string[]
+  updatedAt: number
+}
+
+/** Zapisany układ koszyków. Czyta go funkcja admina, nie nasłuch reguł RTDB. */
+export const loadGroupDrawDrafts = makeCallable<
+  Record<string, never>,
+  { drafts: unknown }
+>('loadGroupDrawDrafts')
+
+/** Układ koszyków albo puli, edytowalny do startu losowania. */
+export const saveGroupDrawDraft = makeCallable<
+  SaveGroupDrawDraftPayload,
+  { success: boolean; message: string }
+>('saveGroupDrawDraft')
+
+export interface SaveNextSeasonDrawPayload {
+  level: string
+  groupCount: number
+  groups: { letter: string; playerIds: string[] }[]
+}
+
+/** Wylosowane grupy na kolejny sezon. Bieżąca dywizja zostaje, dopóki sezon ma mecze. */
+export const saveNextSeasonGroupDraw = makeCallable<
+  SaveNextSeasonDrawPayload,
+  { success: boolean; message: string; appliedNow?: boolean }
+>('saveNextSeasonGroupDraw')
+
 // ─── submitMatchResult (Zgłaszanie wyniku przez gracza) ──────────────────────
 
 export interface SubmitMatchResultPayload {

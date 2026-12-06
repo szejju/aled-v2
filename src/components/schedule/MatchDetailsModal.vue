@@ -124,13 +124,31 @@ const isSummer = computed(() => {
   return isSummerDivision(props.match?.div)
 })
 
+function bareGroup(value: unknown): string {
+  return text(value).replace(/^grupa\s+/i, '')
+}
+
+/** Litera grupy pucharu. „Półfinał” i „Runda 1” to faza KO, nie grupa. */
+function isGroupCode(value: string): boolean {
+  return /^[A-Z]$/i.test(value)
+}
+
+function isCupKnockoutPhase(match: { isKnockout?: unknown; id?: unknown; group?: unknown }): boolean {
+  if (match.isKnockout === true) return true
+  if (text(match.id).startsWith('CUP-KO-')) return true
+  const group = bareGroup(match.group)
+  return group !== '' && !isGroupCode(group)
+}
+
 const isCupMatch = computed(() => {
   if (props.competition === 'cup') return true
   if (props.competition === 'league' || props.competition === 'summer') return false
   if (isSummer.value) return false
   const match = props.match
   if (!match) return false
-  if (match.isPlayoff === true || match.isKnockout === true) return true
+  // Baraż ligowy ma `isPlayoff`, ale nie jest Pucharem Ligi.
+  if (match.isPlayoff === true && match.isKnockout !== true && !text(match.id).startsWith('CUP-KO-')) return false
+  if (match.isKnockout === true || text(match.id).startsWith('CUP-KO-')) return true
   return text(match.group) !== ''
 })
 
@@ -167,11 +185,17 @@ const contextLabel = computed(() => {
     ].filter(Boolean).join(' · ')
   }
   if (isCupMatch.value) {
-    const group = text(match.group)
-    return ['Puchar', group ? `Grupa ${group}` : '', round.text].filter(Boolean).join(' · ')
+    const stage = bareGroup(match.group)
+    if (isCupKnockoutPhase(match)) {
+      const namedRound = round.composed ? round.text.replace(/^grupa\s+/i, '') : ''
+      const stageName = stage || namedRound
+      return ['Puchar', stageName].filter(Boolean).join(' · ')
+    }
+    return ['Puchar', stage ? `Grupa ${stage}` : '', round.text].filter(Boolean).join(' · ')
   }
   const div = text(match.div)
-  return ['Liga', div ? `Dywizja ${div}` : '', round.text].filter(Boolean).join(' · ')
+  const place = /^DYWIZJA\b|BARAŻ|BARAZ/i.test(div) ? div : (div ? `Dywizja ${div}` : '')
+  return ['Liga', place, round.text].filter(Boolean).join(' · ')
 })
 
 const whenLabel = computed(() => {

@@ -16,6 +16,8 @@ interface Props {
   round?: string
   leagueStart?: string | null
   submitting?: boolean
+  /** Baraż: dowolny przyszły termin, bez okna kolejki i bez wyjątku. */
+  openDate?: boolean
 }
 interface Emits {
   (e: 'close'): void
@@ -29,7 +31,7 @@ interface Emits {
     isCup: boolean
   }): void
 }
-const props = withDefaults(defineProps<Props>(), { submitting: false, leagueStart: null })
+const props = withDefaults(defineProps<Props>(), { submitting: false, leagueStart: null, openDate: false })
 const emit = defineEmits<Emits>()
 const dateIso = ref('')
 const time = ref('20:00')
@@ -44,6 +46,10 @@ const roundNumber = computed(() => {
 })
 
 const contextLabel = computed(() => {
+  if (props.openDate) {
+    const round = props.round?.trim()
+    return round ? `Baraż · ${round}` : 'Baraż'
+  }
   const kind = props.isCup ? 'Puchar' : 'Liga'
   if (roundNumber.value != null) return `${kind} · Kolejka ${roundNumber.value}`
   if (props.round?.trim()) return `${kind} · ${props.round.trim()}`
@@ -69,6 +75,7 @@ const inWindow = computed(() => {
 })
 
 const calendarMin = computed(() => {
+  if (props.openDate) return formatWarsawDate(Date.now())
   if (isException.value || !windowMs.value) return undefined
   const first = formatWarsawDate(windowMs.value.start)
   const today = formatWarsawDate(Date.now())
@@ -76,7 +83,7 @@ const calendarMin = computed(() => {
 })
 
 const calendarMax = computed(() => {
-  if (isException.value || !windowMs.value) return undefined
+  if (props.openDate || isException.value || !windowMs.value) return undefined
   return formatWarsawDate(windowMs.value.end - 1)
 })
 
@@ -89,6 +96,7 @@ const windowLabel = computed(() => {
 })
 
 const hint = computed(() => {
+  if (props.openDate) return 'Wybierz przyszły termin. Rywal go zaakceptuje albo zaproponuje inny.'
   if (roundNumber.value == null) return 'Ten mecz nie ma numeru kolejki. Termin przejdzie tylko jako wyjątek do admina.'
   if (!windowMs.value) return 'Brak daty startu ligi. Zwykły termin jest zablokowany — zgłoś wyjątek.'
   if (windowClosed.value) return 'Okno tej kolejki już minęło. Nowy termin tylko jako wyjątek do admina.'
@@ -97,11 +105,13 @@ const hint = computed(() => {
 
 const canSubmit = computed(() => {
   if (!isoDate.value || !time.value || props.submitting || instant.value == null) return false
+  if (props.openDate) return instant.value > Date.now()
   if (isException.value) return exceptionReason.value.trim().length >= 3
   return inWindow.value
 })
 
 watch(windowClosed, (closed) => {
+  if (props.openDate) return
   if (closed) isException.value = true
 }, { immediate: true })
 
@@ -114,8 +124,8 @@ function handleSubmit() {
     date,
     time: time.value,
     timestamp: stamp,
-    isException: isException.value,
-    exceptionReason: isException.value ? exceptionReason.value.trim() : undefined,
+    isException: props.openDate ? false : isException.value,
+    exceptionReason: !props.openDate && isException.value ? exceptionReason.value.trim() : undefined,
     isCup: props.isCup,
   })
 }
@@ -201,11 +211,14 @@ onUnmounted(() => {
             />
           </label>
 
-          <p v-if="isoDate && time && !isException && !inWindow" class="mt-4 text-sm text-danger">
+          <p v-if="openDate && isoDate && time && instant != null && instant <= Date.now()" class="mt-4 text-sm text-danger">
+            Termin musi być w przyszłości.
+          </p>
+          <p v-else-if="!openDate && isoDate && time && !isException && !inWindow" class="mt-4 text-sm text-danger">
             Ta data jest poza oknem kolejki albo już minęła. Zaznacz wyjątek i podaj powód.
           </p>
 
-          <label class="mt-6 flex items-start gap-3 rounded-2xl bg-surface-2 p-4" :class="windowClosed ? 'opacity-80' : 'cursor-pointer'">
+          <label v-if="!openDate" class="mt-6 flex items-start gap-3 rounded-2xl bg-surface-2 p-4" :class="windowClosed ? 'opacity-80' : 'cursor-pointer'">
             <input v-model="isException" type="checkbox" :disabled="windowClosed" class="mt-1 size-4 rounded border-line bg-surface text-lime focus:ring-lime" />
             <div>
               <span class="text-sm font-semibold text-fg">Zgłoś jako wyjątek</span>
@@ -213,7 +226,7 @@ onUnmounted(() => {
             </div>
           </label>
 
-          <label v-if="isException" class="mt-6 block">
+          <label v-if="isException && !openDate" class="mt-6 block">
             <span class="label text-muted">Powód wyjątku</span>
             <textarea
               v-model="exceptionReason"

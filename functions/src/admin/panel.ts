@@ -9,6 +9,7 @@ import { db } from "../database/connection.js";
 import { verifyAdmin } from "./auth.js";
 import { officialResult, settleMatchAchievements } from "../league/playerAchievements.js";
 import { clearDivisionZeroPair, DIVISION_ZERO_SCHEDULE, isDivisionZero } from "../league/divisionZero.js";
+import { settlePlayoffBracket } from "../league/playoff.js";
 import { chosenWalkoverMargin, LEAGUE_WALKOVER_MARGINS, scoresForWinner } from "../league/walkover.js";
 
 /**
@@ -130,6 +131,10 @@ export const awardWalkover = onCall(
         "[evaluatePlayerAchievements] Odznaki po walkowerze nie zostały zapisane.",
         archeologistError,
       );
+    }
+
+    if (!divisionZero) {
+      await settlePlayoffBracket(db(), match);
     }
 
     return { ok: true, matchKey, walkoverPlayerId };

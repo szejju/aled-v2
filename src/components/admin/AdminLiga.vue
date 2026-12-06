@@ -6,12 +6,15 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { get, ref as dbRef } from 'firebase/database'
 import { getDatabaseClient } from '@/services/firebase'
-import { apiGenerateLeagueSchedule, deleteLeagueLevel, generatePlayoffsAdmin, massAssignPlayers, saveLeagueLevel } from '@/services/api'
+import { apiGenerateLeagueSchedule, deleteLeagueLevel, generatePlayoffsAdmin, loadGroupDrawDrafts, massAssignPlayers, saveGroupDrawDraft, saveLeagueLevel, saveNextSeasonGroupDraw } from '@/services/api'
 import AdminSectionCard from './shared/AdminSectionCard.vue'
+import GroupDrawModal from './GroupDrawModal.vue'
 import LeagueStructureMap from './LeagueStructureMap.vue'
+import { isDivisionZero } from '@/utils/divisions'
+import { parseGroupDrawDraft, summarizeNextSeasonDraws, type DrawEntrant, type GroupDrawDraft, type StagedDraw } from '@/utils/groupDraw'
 import { useBusyIds } from '@/composables/useBusyIds'
 import { useRtdbValue } from '@/composables/useRtdbValue'
-import { useVerifiedPlayers } from '@/composables/usePlayerDirectory'
+import { useVerifiedPlayers, type VerifiedPlayer } from '@/composables/usePlayerDirectory'
 import { errorText } from '@/utils/errorText'
 import { officialDivisionZeroStats, officialLeagueStats } from '@/utils/leagueDpi'
 import {
@@ -21,6 +24,7 @@ import {
   assignmentAverage,
   assignmentAverageLabel,
   compareAssignmentAverage,
+  divisionLevel,
   currentDivisionFilterOptions,
   currentDivisionLabel,
   enrolledPlayerIds,
@@ -53,7 +57,7 @@ interface LeagueLevel {
 }
 
 interface PlayoffSlot {
-  round: 'semifinal' | 'final'
+  round: 'półfinał' | 'finał'
   p1Id: string
   p1Name: string
   p2Id: string
@@ -249,6 +253,212 @@ function clearLvl() {
   newLevel.value = emptyLevel()
 }
 
+const drawLevel = ref<string | null>(null)
+const stagedDraw = ref<StagedDraw | null>(null)
+const rosterSaveLoad = ref(false)
+const rosterMsg = ref('')
+const rosterOk = ref(false)
+const draftSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+const draftSaveError = ref('')
+const draftLoadError = ref('')
+const drawDraftMap = ref<Record<string, GroupDrawDraft>>({})
+const drawDraftsReady = ref(false)
+let draftSaveSeq = 0
+
+function draftsFromRaw(value: unknown): Record<string, GroupDrawDraft> {
+  const record = asRecord(value) ?? {}
+  const drafts: Record<string, GroupDrawDraft> = {}
+  for (const [level, row] of Object.entries(record)) {
+    const draft = parseGroupDrawDraft(row)
+    if (draft) drafts[level] = draft
+  }
+  return drafts
+}
+
+async function loadSavedDrawDrafts() {
+  try {
+    const result = await loadGroupDrawDrafts({})
+    drawDraftMap.value = draftsFromRaw(result.drafts)
+    draftLoadError.value = ''
+  } catch {
+    draftLoadError.value = 'Nie wczytałem zapisanego układu koszyków. Możesz ułożyć koszyki w tym oknie.'
+  } finally {
+    drawDraftsReady.value = true
+  }
+}
+const nextSeasonDraw = useRtdbValue('settings/nextSeasonDraw', (snapshot) => snapshot.val(), null as unknown)
+const nextSeasonRows = computed(() => summarizeNextSeasonDraws(nextSeasonDraw.data.value))
+const activeDrawDraft = computed(() => {
+  const level = drawLevel.value
+  if (!level) return null
+  return drawDraftMap.value[level] ?? null
+})
+const drawDraftReady = computed(() => drawDraftsReady.value)
+const drawDraftPersist = computed(() => drawDraftsReady.value && !draftLoadError.value)
+const drawDraftErrorText = computed(() => {
+  if (draftSaveError.value) return draftSaveError.value
+  if (draftSaveState.value === 'saving' || draftSaveState.value === 'saved') return ''
+  return draftLoadError.value
+})
+
+function toDrawEntrant(player: VerifiedPlayer): DrawEntrant {
+  const stats = assignmentStats.value
+  const average = stats
+    ? assignmentAverage({
+        div: player.div,
+        declaredAvg: player.declaredAvg,
+        league: countedAverage(stats.league[player.id]),
+        divisionZero: countedAverage(stats.divisionZero[player.id]),
+      })
+    : { value: null, source: null }
+  return {
+    id: player.id,
+    name: playerFullName(player, player.id),
+    average: average.value,
+    averageLabel: assignmentAverageLabel(average.source),
+    divisionLabel: currentDivisionLabel(player.div),
+  }
+}
+
+const drawGroupCount = computed(() => {
+  const level = drawLevel.value
+  if (!level) return 2
+  return Math.min(26, Math.max(1, countOr(leagueStructure.value[level]?.groups, 1)))
+})
+
+const drawPlayers = computed(() => {
+  const level = drawLevel.value
+  if (!level) return []
+  return allPlayers.value
+    .filter((player) => divisionLevel(player.div) === level)
+    .map(toDrawEntrant)
+})
+
+const drawExtras = computed(() => {
+  const level = drawLevel.value
+  if (!level) return []
+  return allPlayers.value
+    .filter((player) => divisionLevel(player.div) !== level && !isDivisionZero(player.div))
+    .map(toDrawEntrant)
+})
+
+const stagedGroupCountChanged = computed(() => {
+  const staged = stagedDraw.value
+  if (!staged) return false
+  return countOr(leagueStructure.value[staged.level]?.groups, 1) !== staged.groupCount
+})
+
+function openDraw(level: string) {
+  draftSaveState.value = 'idle'
+  draftSaveError.value = ''
+  drawLevel.value = level
+}
+
+async function onDrawLayout(draft: GroupDrawDraft) {
+  const level = drawLevel.value
+  if (!level || !drawDraftPersist.value) return
+  const seq = ++draftSaveSeq
+  draftSaveState.value = 'saving'
+  draftSaveError.value = ''
+  try {
+    const result = await saveGroupDrawDraft({
+      level,
+      mode: draft.mode,
+      groupCount: draft.groupCount,
+      pots: draft.pots,
+      pool: draft.pool,
+      updatedAt: Date.now(),
+    })
+    if (seq !== draftSaveSeq) return
+    if (!result.success) {
+      draftSaveState.value = 'error'
+      draftSaveError.value = result.message || 'Nie zapisano układu.'
+      return
+    }
+    draftSaveState.value = 'saved'
+    drawDraftMap.value = {
+      ...drawDraftMap.value,
+      [level]: {
+        mode: draft.mode,
+        groupCount: draft.groupCount,
+        pots: draft.pots.map((pot) => [...pot]),
+        pool: [...draft.pool],
+      },
+    }
+  } catch (err: unknown) {
+    if (seq !== draftSaveSeq) return
+    draftSaveState.value = 'error'
+    draftSaveError.value = errorText(err)
+  }
+}
+
+function applyDraw(payload: StagedDraw) {
+  editLvl(payload.level)
+  newLevel.value = {
+    ...newLevel.value,
+    level: payload.level,
+    groups: payload.groupCount,
+  }
+  stagedDraw.value = payload
+  rosterMsg.value = ''
+  rosterOk.value = false
+  drawLevel.value = null
+}
+
+function focusStagedLevel() {
+  const staged = stagedDraw.value
+  if (!staged) return
+  editLvl(staged.level)
+  newLevel.value = {
+    ...newLevel.value,
+    level: staged.level,
+    groups: staged.groupCount,
+  }
+}
+
+function discardStaged() {
+  if (rosterSaveLoad.value) return
+  stagedDraw.value = null
+  rosterMsg.value = ''
+  rosterOk.value = false
+}
+
+async function saveStagedRosters() {
+  const staged = stagedDraw.value
+  if (!staged || rosterSaveLoad.value) return
+  const filled = staged.groups.filter((group) => group.players.length > 0)
+  if (filled.length === 0) return
+  const names = filled.reduce((sum, group) => sum + group.players.length, 0)
+  if (!window.confirm(`Zapisać przydział dywizji ${staged.level} na kolejny sezon (${names} zawodników)?`)) return
+  rosterSaveLoad.value = true
+  rosterMsg.value = ''
+  rosterOk.value = false
+  try {
+    rosterMsg.value = 'Zapisuję przydział na kolejny sezon…'
+    const result = await saveNextSeasonGroupDraw({
+      level: staged.level,
+      groupCount: staged.groupCount,
+      groups: staged.groups.map((group) => ({
+        letter: group.letter,
+        playerIds: group.players.map((player) => player.id),
+      })),
+    })
+    if (!result.success) {
+      rosterOk.value = false
+      rosterMsg.value = result.message || 'Nie zapisano przydziału.'
+      return
+    }
+    rosterOk.value = true
+    rosterMsg.value = result.message || `Zapisano przydział (${names} zawodników).`
+    stagedDraw.value = null
+  } catch (err: unknown) {
+    rosterOk.value = false
+    rosterMsg.value = errorText(err)
+  } finally {
+    rosterSaveLoad.value = false
+  }
+}
+
 const editingExisting = computed(() => {
   const level = newLevel.value.level.trim()
   return level !== '' && Object.prototype.hasOwnProperty.call(leagueStructure.value, level)
@@ -403,7 +613,7 @@ function playerName(id: string): string {
   return pofPlayers.value.find((player) => player.id === id)?.name || id
 }
 
-function pairPlayers(ids: string[], round: 'semifinal' | 'final'): PlayoffSlot[] {
+function pairPlayers(ids: string[], round: 'półfinał' | 'finał'): PlayoffSlot[] {
   const matches: PlayoffSlot[] = []
   for (let i = 0; i < ids.length; i += 2) {
     const p1Id = ids[i]
@@ -435,7 +645,7 @@ async function doGenSem() {
     alert('Wybierz co najmniej 2 graczy.')
     return
   }
-  const matches = pairPlayers(ids, 'semifinal')
+  const matches = pairPlayers(ids, 'półfinał')
   if (matches.length === 0) {
     alert('Za malo graczy.')
     return
@@ -450,7 +660,7 @@ async function doGenFin() {
     alert('Wybierz 2 graczy.')
     return
   }
-  await submitPlayoffs(target, pairPlayers(ids, 'final'))
+  await submitPlayoffs(target, pairPlayers(ids, 'finał'))
 }
 
 onMounted(() => {
@@ -460,6 +670,8 @@ onMounted(() => {
   enrollments.start()
   leagueSchedule.start()
   divisionZeroSchedule.start()
+  void loadSavedDrawDrafts()
+  nextSeasonDraw.start()
   fEnroll()
 })
 </script>
@@ -485,6 +697,59 @@ onMounted(() => {
         <button v-if="editingExisting" type="button" @click="clearLvl" class="rounded-xl border border-line px-4 py-2.5 text-[10px] font-bold uppercase tracking-widest text-muted hover:text-fg">Wyczyść</button>
       </div>
     </div>
+    <div v-if="nextSeasonRows.length" class="mb-6 rounded-2xl border border-lime/30 bg-surface-2 p-4">
+      <h4 class="font-display text-sm font-extrabold uppercase text-fg">Przydział na kolejny sezon</h4>
+      <p class="mt-1 text-xs text-muted">Wylosowane dywizje i grupy wchodzą przy archiwizacji, jeszcze przed datą startu. Dopóki obecny sezon ma mecze, bieżące dywizje zostają.</p>
+      <ul class="mt-2 space-y-1 text-sm text-fg">
+        <li v-for="row in nextSeasonRows" :key="row.level">
+          Dywizja {{ row.level }} · {{ row.playerCount }} zawodników · {{ row.groupCount }} grup
+        </li>
+      </ul>
+    </div>
+    <div v-if="stagedDraw" class="mb-6 rounded-2xl border border-lime/40 bg-ink p-5">
+      <h4 class="font-display text-sm font-extrabold uppercase text-fg">Wylosowane składy — Dywizja {{ stagedDraw.level }}</h4>
+      <p class="mt-1 text-xs text-muted">To przydział na kolejny sezon. Zatwierdzenie nie rusza bieżącej dywizji, jeśli sezon ma jeszcze mecze.</p>
+      <p v-if="stagedGroupCountChanged" class="mt-2 text-xs font-bold text-lime">Liczba grup w formularzu różni się od zapisanej struktury. Kliknij „Zapisz poziom”, żeby utrwalić też ten parametr.</p>
+      <button
+        v-if="newLevel.level.trim() !== stagedDraw.level"
+        type="button"
+        class="mt-3 text-[10px] font-bold uppercase tracking-widest text-lime hover:text-lime-soft"
+        @click="focusStagedLevel"
+      >
+        Pokaż dywizję {{ stagedDraw.level }} w formularzu
+      </button>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section v-for="group in stagedDraw.groups" :key="group.slotId" class="rounded-xl border border-line bg-surface-2 p-3">
+          <h5 class="font-display text-base font-black uppercase text-fg">{{ group.label }}</h5>
+          <p class="text-[10px] uppercase tracking-widest text-muted">{{ group.slotId }}</p>
+          <ol class="mt-2 space-y-1">
+            <li v-for="(player, index) in group.players" :key="player.id" class="text-sm text-fg">
+              <span class="mr-1 tabular-nums text-lime">{{ index + 1 }}.</span>{{ player.name }}
+            </li>
+          </ol>
+          <p v-if="group.players.length === 0" class="mt-2 text-xs text-muted">Pusta</p>
+        </section>
+      </div>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <button
+          type="button"
+          class="rounded-xl bg-lime px-5 py-2.5 font-display text-[10px] font-extrabold uppercase tracking-widest text-on-lime disabled:opacity-50"
+          :disabled="rosterSaveLoad"
+          @click="saveStagedRosters"
+        >
+          {{ rosterSaveLoad ? 'Zapisuję…' : 'Zapisz przydział na kolejny sezon' }}
+        </button>
+        <button
+          type="button"
+          class="rounded-xl border border-line px-4 py-2.5 text-[10px] font-bold uppercase tracking-widest text-muted hover:text-fg disabled:opacity-50"
+          :disabled="rosterSaveLoad"
+          @click="discardStaged"
+        >
+          Odrzuć
+        </button>
+      </div>
+    </div>
+    <p v-if="rosterMsg" class="mb-4 text-sm font-bold" :class="rosterOk ? 'text-lime' : 'text-red-400'">{{ rosterMsg }}</p>
     <LeagueStructureMap
       :levels="leagueStructure"
       :ready="structureReady"
@@ -493,6 +758,7 @@ onMounted(() => {
       :deleting="strDelLoad"
       @edit="editLvl"
       @remove="delLvl"
+      @draw="openDraw"
     />
   </AdminSectionCard>
   <!-- PRZYDZIAL GRACZY -->
@@ -576,12 +842,12 @@ onMounted(() => {
     <p v-if="schedMsg" :class="['mt-3 text-sm font-bold', schedOk ? 'text-lime' : 'text-red-400']">{{ schedMsg }}</p>
   </AdminSectionCard>
 
-  <!-- GENERATOR BARAZY -->
-  <AdminSectionCard title="Generator Barazy" dot-color="bg-orange-500" class="xl:col-span-2">
-    <p class="text-xs text-muted mb-4">Ustaw nazwe meczu (np. "O 1 Dywizje") i dobierz kto z kim gra.</p>
-    <!-- Polfinal -->
+  <!-- GENERATOR BARAŻY -->
+  <AdminSectionCard title="Generator Baraży" dot-color="bg-orange-500" class="xl:col-span-2">
+    <p class="text-xs text-muted mb-4">Ustaw nazwę barażu (np. „O 1 dywizję”) i dobierz pary. Gdy oba półfinały są rozegrane, finał powstaje sam. Finał zostawiasz ręcznie, gdy o awansie decyduje jeden mecz.</p>
+    <!-- Półfinał -->
     <div class="bg-surface-2 border border-line rounded-2xl p-5 mb-4">
-      <h4 class="font-display font-extrabold text-sm uppercase text-fg mb-4">Polfinal</h4>
+      <h4 class="font-display font-extrabold text-sm uppercase text-fg mb-4">Półfinał</h4>
       <div class="mb-3"><label class="label block text-muted mb-1">Nazwa (target)</label><input v-model="pofTargetSem" placeholder="AWANS" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"/></div>
       <div class="grid grid-cols-2 gap-3 mb-4">
         <div><label class="label block text-muted mb-1">Gracz 1</label><select v-model="pofS1" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"><option value="">--</option><option v-for="p in pofPlayers" :key="p.id" :value="p.id">{{ p.name }}</option></select></div>
@@ -589,22 +855,39 @@ onMounted(() => {
         <div><label class="label block text-muted mb-1">Gracz 3</label><select v-model="pofS3" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"><option value="">--</option><option v-for="p in pofPlayers" :key="p.id" :value="p.id">{{ p.name }}</option></select></div>
         <div><label class="label block text-muted mb-1">Gracz 4</label><select v-model="pofS4" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"><option value="">--</option><option v-for="p in pofPlayers" :key="p.id" :value="p.id">{{ p.name }}</option></select></div>
       </div>
-      <button @click="doGenSem" :disabled="pofLoad" class="rounded-xl bg-orange-600 text-white px-6 py-3 font-display font-extrabold uppercase text-xs tracking-widest hover:bg-orange-500 disabled:opacity-50">{{ pofLoad?'Generuje...':'Generuj Pary Polfinalowe' }}</button>
+      <button @click="doGenSem" :disabled="pofLoad" class="rounded-xl bg-orange-600 text-white px-6 py-3 font-display font-extrabold uppercase text-xs tracking-widest hover:bg-orange-500 disabled:opacity-50">{{ pofLoad?'Generuje...':'Generuj pary półfinałowe' }}</button>
     </div>
-    <!-- Final -->
+    <!-- Finał -->
     <div class="bg-surface-2 border border-line rounded-2xl p-5">
-      <h4 class="font-display font-extrabold text-sm uppercase text-fg mb-4">Final</h4>
+      <h4 class="font-display font-extrabold text-sm uppercase text-fg mb-4">Finał</h4>
       <div class="mb-3"><label class="label block text-muted mb-1">Nazwa (target)</label><input v-model="pofTargetFin" placeholder="AWANS" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"/></div>
       <div class="grid grid-cols-2 gap-3 mb-4">
         <div><label class="label block text-muted mb-1">Gracz 1</label><select v-model="pofF1" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"><option value="">--</option><option v-for="p in pofPlayers" :key="p.id" :value="p.id">{{ p.name }}</option></select></div>
         <div><label class="label block text-muted mb-1">Gracz 2</label><select v-model="pofF2" class="input w-full bg-fg/5 border border-line rounded-xl px-3 py-2 text-sm text-fg"><option value="">--</option><option v-for="p in pofPlayers" :key="p.id" :value="p.id">{{ p.name }}</option></select></div>
       </div>
-      <button @click="doGenFin" :disabled="pofLoad" class="rounded-xl bg-orange-600 text-white px-6 py-3 font-display font-extrabold uppercase text-xs tracking-widest hover:bg-orange-500 disabled:opacity-50">{{ pofLoad?'Generuje...':'Generuj Pare Finalowa' }}</button>
+      <button @click="doGenFin" :disabled="pofLoad" class="rounded-xl bg-orange-600 text-white px-6 py-3 font-display font-extrabold uppercase text-xs tracking-widest hover:bg-orange-500 disabled:opacity-50">{{ pofLoad?'Generuje...':'Generuj parę finałową' }}</button>
     </div>
     <p v-if="pofMsg" :class="['text-sm font-bold mt-4',pofMsg.includes('Blad')?'text-red-400':'text-lime']">{{ pofMsg }}</p>
   </AdminSectionCard>
 
 </div>
+
+<GroupDrawModal
+  v-if="drawLevel"
+  :level="drawLevel ?? ''"
+  :group-count="drawGroupCount"
+  :players="drawPlayers"
+  :extras="drawExtras"
+  :stats-ready="averagesReady"
+  :draft="activeDrawDraft"
+  :draft-ready="drawDraftReady"
+  :persist="drawDraftPersist"
+  :draft-status="draftSaveState"
+  :draft-error="drawDraftErrorText"
+  @close="drawLevel = null"
+  @apply="applyDraw"
+  @layout="onDrawLayout"
+/>
 
 <Teleport to="body">
   <div v-if="confirmOpen" class="fixed inset-0 z-[99999] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="schedule-confirm-title">

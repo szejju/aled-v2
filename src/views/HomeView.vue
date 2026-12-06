@@ -15,6 +15,7 @@ import { subscribeSocialStats, type ScheduleMatch, type SocialStats } from '@/se
 import type { Match } from '@/data/league'
 import { getDatabaseClient } from '@/services/firebase'
 import { buildHomeMatchLists } from '../../functions/src/league/upcoming.ts'
+import { playoffRoundTitle } from '@/utils/playoffRound'
 
 /* ─── Mecze z terminarza i pucharu ────────────────────────────── */
 const matchesLoading = ref(false)
@@ -86,7 +87,7 @@ function roundTitle(round: string | number | undefined): string {
   if (round == null || round === '') return ''
   const text = String(round).trim()
   if (/^\d+$/.test(text)) return `Kolejka ${text}`
-  return text
+  return playoffRoundTitle(text) ?? text
 }
 
 const selectedCompare = ref<CompareMatchInput | null>(null)
