@@ -22,7 +22,7 @@ const hovered = ref<number | null>(null)
 const titles: Record<SeasonStatKey, string> = {
   dpi: 'Power Ranking',
   realAvg: 'Średnia',
-  doublesPct: 'Dable %',
+  doublesPct: 'Checkout %',
   max180: 'Licznik 180',
   checkouts100: 'Checkouty 100+',
   fastLegs: 'Szybkie legi',

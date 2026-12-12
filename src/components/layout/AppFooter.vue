@@ -13,9 +13,9 @@ const showRules = ref(false)
       <div class="space-y-3">
         <RouterLink to="/" class="inline-flex shrink-0 items-center gap-2.5" aria-label="Amatorska Liga e-Darta – strona główna">
         <img
-          src="/images/logo_2.png"
+          src="/images/aled_logo_v2_nb.png"
           alt="ALED Logo"
-          class="h-10 w-auto object-contain transition-transform hover:scale-105 cursor-pointer"
+          class="h-14 w-auto object-contain transition-transform hover:scale-105 cursor-pointer"
         />
         <span class="font-display text-lg font-extrabold italic tracking-wide sm:text-xl">
           Amatorska Liga <span class="text-lime">e-Darta</span>

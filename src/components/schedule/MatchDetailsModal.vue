@@ -250,7 +250,7 @@ const statTiles = computed(() => {
     { label: 'Maksy', p1: shown(left.max), p2: shown(right.max), split: splitPct(left.max, right.max) },
     { label: 'Najwyższy Check-Out', p1: shown(left.hf), p2: shown(right.hf), split: splitPct(left.hf, right.hf) },
     { label: 'Najszybszy Leg', p1: shown(left.sl), p2: shown(right.sl), split: splitPct(left.sl, right.sl) },
-    { label: 'Skut. Dablów', p1: doublePercentage1.value, p2: doublePercentage2.value, split: splitPct(doublePercentage1.value, doublePercentage2.value) },
+    { label: 'Checkout %', p1: doublePercentage1.value, p2: doublePercentage2.value, split: splitPct(doublePercentage1.value, doublePercentage2.value) },
   ]
 })
 

@@ -131,7 +131,7 @@ function add(ids: string[]) {
           class="w-full bg-transparent text-sm text-white outline-none placeholder:text-white/35"
         />
       </label>
-      <div class="max-h-52 overflow-y-auto">
+      <div class="max-h-[min(28rem,65vh)] overflow-y-auto">
         <p v-if="groups.length === 0" class="px-3 py-3 text-xs text-white/55">Nikt nie pasuje do szukanej frazy.</p>
         <section v-for="group in groups" :key="group.label" class="border-b border-white/10 last:border-b-0">
           <header class="sticky top-0 z-10 flex items-center gap-2 bg-[#121820] px-3 py-2">

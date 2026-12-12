@@ -73,9 +73,9 @@ async function handleLogout() {
       <!-- Logo. min-w-max: bez tego flex ściska markę do 0 i napis wylewa się na „Home”. -->
       <RouterLink to="/" class="flex shrink-0 min-w-max items-center gap-3" aria-label="Amatorska Liga e-Darta – strona główna">
         <img
-          src="/images/logo_2.png"
+          src="/images/aled_logo_v2_nb.png"
           alt="ALED Logo"
-          class="h-11 w-auto shrink-0 object-contain transition-transform hover:scale-105 cursor-pointer sm:h-16 lg:h-24 xl:h-20"
+          class="h-12 w-auto shrink-0 object-contain transition-transform hover:scale-105 cursor-pointer sm:h-16 lg:h-20"
         />
         <span class="hidden flex-col leading-none sm:flex">
           <span class="whitespace-nowrap font-display text-[11px] font-bold uppercase tracking-[0.16em] text-muted lg:tracking-[0.3em] xl:tracking-[0.16em]">Amatorska liga</span>

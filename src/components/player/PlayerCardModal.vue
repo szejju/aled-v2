@@ -553,7 +553,7 @@ function matchScore(match: unknown): string {
                 :aria-label="`Dable procent ${doublesLabel}, ${trendPhrase(doublesTrend)}`"
                 @click="toggleStat('doublesPct')"
               >
-                <span class="label text-muted">Dable %</span>
+                <span class="label text-muted">Checkout %</span>
                 <span class="flex items-center gap-1 font-display text-sm font-bold tabular-nums text-fg">
                   {{ doublesLabel }}
                   <TrendingUp v-if="doublesTrend === 'up'" class="size-3.5 shrink-0 text-lime" aria-hidden="true" />
@@ -579,7 +579,7 @@ function matchScore(match: unknown): string {
           </div>
 
           <p v-if="!activeStat && !showSlice" class="mt-3 text-sm text-muted">
-            Power Ranking, średnia i dable % otwierają wykres sezonu. Kliknięcie w inne miejsce karty pokazuje fragment tabeli.
+            Power Ranking, średnia i checkout % otwierają wykres sezonu. Kliknięcie w inne miejsce karty pokazuje fragment tabeli.
           </p>
 
           <div v-if="activeStat || showSlice" ref="chartRef" class="mt-6">

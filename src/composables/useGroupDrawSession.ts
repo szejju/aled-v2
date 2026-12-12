@@ -75,7 +75,7 @@ export function useGroupDrawSession(
   },
 ) {
   const audio = useDrawAudio()
-  const mode = ref<DrawMode>('pots')
+  const mode = ref<DrawMode>('open')
   const localGroupCount = ref(2)
   const pots = ref<DrawEntrant[][]>([[]])
   const pool = ref<DrawEntrant[]>([])
@@ -293,9 +293,9 @@ export function useGroupDrawSession(
       groups.value = emptyGroups(saved.groupCount)
       pristine.value = false
     } else {
-      mode.value = 'pots'
+      mode.value = 'open'
       localGroupCount.value = count
-      pots.value = seedPots(people, count)
+      pots.value = [[]]
       pool.value = [...people].sort(compareDrawNames)
       groups.value = emptyGroups(count)
       pristine.value = true
@@ -425,11 +425,16 @@ export function useGroupDrawSession(
   }
 
   function resetPots() {
-    if (!canEdit.value || mode.value !== 'pots') return
+    if (!canEdit.value) return
     markDirty()
-    pots.value = seedPots(pots.value.flat().map(cloneEntrant), localGroupCount.value)
     focusedPot.value = 0
     error.value = ''
+    if (mode.value === 'open') {
+      pool.value = []
+    } else {
+      pots.value = [[]]
+      pool.value = []
+    }
     publishDraft()
   }
 

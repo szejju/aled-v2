@@ -296,7 +296,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="bento force-dark flex h-full flex-col p-5">
+    <div class="bento flex h-full flex-col p-5">
       <h2 class="font-display text-2xl font-black uppercase italic">Partnerzy</h2>
       <div class="flex flex-1 items-center justify-center py-3">
         <a

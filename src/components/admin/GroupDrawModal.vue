@@ -327,7 +327,11 @@ onUnmounted(() => {
           Losowanie trwa. Zamknij przyciskiem ✕.
         </p>
 
-        <div v-show="!liveOn" class="shrink-0 space-y-3 border-b border-white/10 px-4 py-3 sm:px-6">
+        <div
+          class="flex min-h-0 w-full flex-1 flex-col"
+          :class="liveOn ? 'overflow-hidden' : 'overflow-y-auto'"
+        >
+        <div v-show="!liveOn" class="shrink-0 space-y-2 border-b border-white/10 px-4 py-3 sm:px-6">
           <div class="flex flex-wrap items-end gap-3">
             <div class="flex rounded-full border border-white/10 p-1">
               <button
@@ -374,35 +378,22 @@ onUnmounted(() => {
           </div>
 
           <p v-if="draftReady === false" class="text-xs text-white/55">Wczytuję zapisany układ koszyków…</p>
-          <div v-else-if="canEdit" class="space-y-2">
-            <DrawRosterPicker :players="addable" :mode="mode" @add="addPlayers" />
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                v-if="mode === 'pots'"
-                type="button"
-                class="rounded-xl border border-white/15 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-white"
-                @click="resetPots"
-              >
-                Resetuj koszyki
-              </button>
-              <p v-if="draftStatus === 'saving'" class="text-xs text-white/55">Zapisuję układ…</p>
-              <p v-else-if="draftError" class="text-xs font-bold text-red-400">{{ draftError }}</p>
-              <p v-else-if="draftStatus === 'saved'" class="text-xs text-[#9BE22D]">
-                Układ zapisany. Można go zmieniać, dopóki nie wystartuje losowanie.
-              </p>
-              <p v-else class="text-xs text-white/55">
-                Całą dywizję albo zaznaczonych dodajesz jednym kliknięciem. Układ zostaje do startu losowania.
-              </p>
-            </div>
-          </div>
+          <p v-else-if="draftStatus === 'saving'" class="text-xs text-white/55">Zapisuję układ…</p>
+          <p v-else-if="draftError" class="text-xs font-bold text-red-400">{{ draftError }}</p>
+          <p v-else-if="canEdit && draftStatus === 'saved'" class="text-xs text-[#9BE22D]">
+            Układ zapisany. Można go zmieniać, dopóki nie wystartuje losowanie.
+          </p>
+          <p v-else-if="canEdit" class="text-xs text-white/55">
+            Całą dywizję albo zaznaczonych dodajesz jednym kliknięciem. Układ zostaje do startu losowania.
+          </p>
           <p v-else-if="assignedCount > 0" class="text-xs text-white/55">
             Losowanie wystartowało. Koszyki i pula są zamknięte. „Losuj od nowa” wraca do układu sprzed startu.
           </p>
-          <p v-if="!statsReady && pristine" class="text-xs text-white/55">
+          <p v-if="!statsReady && pristine && mode === 'pots'" class="text-xs text-white/55">
             Średnie jeszcze się wczytują. Koszyki ułożą się ponownie, dopóki nie ruszysz składu.
           </p>
           <p v-else-if="!statsReady" class="text-xs text-white/55">
-            Średnie jeszcze się wczytują. Ręczny układ koszyków zostaje.
+            Średnie jeszcze się wczytują. Ręczny układ zostaje.
           </p>
           <p v-if="canEdit && mode === 'pots'" class="text-xs text-white/55">
             Kliknij zawodnika, żeby przenieść go do kolejnego koszyka. Lista na kafelku ustawia koszyk wprost.
@@ -410,15 +401,25 @@ onUnmounted(() => {
         </div>
 
         <div
-          class="grid min-h-0 w-full flex-1 basis-0 gap-0"
+          class="grid w-full gap-0"
           :class="liveOn
-            ? 'grid-rows-[minmax(0,1.05fr)_minmax(0,0.95fr)] overflow-hidden'
-            : 'grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] md:overflow-hidden'"
+            ? 'min-h-0 flex-1 basis-0 grid-rows-[minmax(0,1.05fr)_minmax(0,0.95fr)] overflow-hidden'
+            : 'grid-cols-1 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]'"
         >
           <section
-            class="flex min-h-0 flex-col border-white/10"
-            :class="liveOn ? 'gap-2 overflow-hidden p-3' : 'gap-3 p-4 sm:p-5 md:overflow-hidden md:border-r'"
+            class="flex flex-col border-white/10"
+            :class="liveOn ? 'min-h-0 gap-2 overflow-hidden p-3' : 'gap-3 p-4 sm:p-5 md:border-r'"
           >
+            <div v-if="!liveOn && draftReady !== false && canEdit" class="shrink-0 space-y-2">
+              <DrawRosterPicker :players="addable" :mode="mode" @add="addPlayers" />
+              <button
+                type="button"
+                class="rounded-xl border border-white/15 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-white"
+                @click="resetPots"
+              >
+                {{ mode === 'pots' ? 'Resetuj koszyki' : 'Resetuj pulę' }}
+              </button>
+            </div>
             <div v-if="mode === 'pots' && !liveOn" class="flex shrink-0 gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Koszyki">
               <button
                 v-for="(pot, index) in pots"
@@ -450,7 +451,7 @@ onUnmounted(() => {
             </p>
             <p v-if="error" class="text-xs font-bold text-red-400">{{ error }}</p>
 
-            <div class="min-h-0 flex-1 overflow-y-auto">
+            <div :class="liveOn ? 'min-h-0 flex-1 overflow-y-auto' : ''">
             <div
               class="grid gap-2"
               :class="liveOn
@@ -462,7 +463,7 @@ onUnmounted(() => {
                 :key="tile.id"
                 class="rounded-2xl border bg-white/[0.03] text-left transition-shadow"
                 :class="[
-                  liveOn ? 'px-4 py-4' : 'px-3 py-3',
+                  liveOn ? 'px-3 py-2' : 'px-3 py-3',
                   highlightedId === tile.id
                     ? 'border-[#9BE22D] shadow-[0_0_22px_rgba(155,226,45,0.45)]'
                     : 'border-white/10',
@@ -473,11 +474,11 @@ onUnmounted(() => {
               >
                 <p
                   class="font-display uppercase leading-tight text-white"
-                  :class="liveOn ? 'line-clamp-2 text-4xl font-black' : 'truncate text-lg font-bold'"
+                  :class="liveOn ? 'line-clamp-2 text-lg font-bold leading-tight' : 'truncate text-lg font-bold'"
                 >{{ tile.name }}</p>
                 <p
                   class="mt-1 truncate"
-                  :class="liveOn ? 'text-sm text-white/70' : 'text-[10px] text-white/55'"
+                  :class="liveOn ? 'text-xs text-white/60' : 'text-[10px] text-white/55'"
                   :title="tile.averageLabel"
                 >
                   śr. {{ formatDrawAverage(tile.average) }}
@@ -534,7 +535,7 @@ onUnmounted(() => {
 
           <section
             class="min-h-0"
-            :class="liveOn ? 'flex flex-col overflow-hidden p-3 pt-1' : 'p-4 sm:p-5 md:overflow-y-auto'"
+            :class="liveOn ? 'flex flex-col overflow-hidden p-3 pt-1' : 'overflow-y-auto p-4 sm:p-5'"
             aria-label="Składy grup"
           >
             <h3 v-show="!liveOn" class="font-display text-xl font-black uppercase italic text-white">Składy</h3>
@@ -587,6 +588,7 @@ onUnmounted(() => {
               </article>
             </div>
           </section>
+        </div>
         </div>
 
         <footer v-show="!liveOn" class="shrink-0 space-y-3 border-t border-white/10 px-4 py-4 sm:px-6">

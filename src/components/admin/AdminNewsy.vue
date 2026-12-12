@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * AdminNewsy – Tab 6: Newsy i Social Media.
- * Edytor Newsow (Markdown z podgladem), Lista Newsow, Social Media inputy.
+ * Asystent kafelków, edytor newsów, lista newsów i liczniki social.
  */
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { Bold, Italic } from 'lucide-vue-next'
@@ -9,6 +9,7 @@ import { get, ref as dbRef } from 'firebase/database'
 import { getDatabaseClient } from '@/services/firebase'
 import { deleteNewsAdmin, saveNewsAdmin, updateSocialStats } from '@/services/api'
 import AdminSectionCard from './shared/AdminSectionCard.vue'
+import AdminSocialAssistant from './AdminSocialAssistant.vue'
 import { errorText } from '@/utils/errorText'
 import { asRecord, optNum, optStr } from '@/utils/rtdb'
 import { simpleMarkdown } from '@/utils/simpleMarkdown'
@@ -257,6 +258,8 @@ onMounted(() => {
 
 <template>
 <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+
+  <AdminSocialAssistant class="xl:col-span-2" />
 
   <!-- EDYTOR NEWSOW -->
   <AdminSectionCard title="Edytor Newsow" dot-color="bg-lime" class="xl:col-span-2">

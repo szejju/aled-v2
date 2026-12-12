@@ -111,7 +111,7 @@ const skeleton = computed(() => props.loading)
         <span class="font-display font-black text-2xl" :class="accentText">{{ currentStats.sl ?? '-' }}</span>
       </div>
       <div class="flex flex-col justify-between py-3 px-3 rounded-xl bg-surface-2 border border-transparent transition-colors group" :class="tileHover">
-        <span class="font-bold text-xs uppercase text-fg transition-colors" :class="labelHover">Skut. Dablów</span>
+        <span class="font-bold text-xs uppercase text-fg transition-colors" :class="labelHover">Checkout %</span>
         <span class="font-display font-black text-2xl" :class="accentText">{{ currentStats.doublesPct ? currentStats.doublesPct.toFixed(1) + '%' : '-' }}</span>
       </div>
     </div>

@@ -192,7 +192,7 @@ const barrageTargets = computed<{ id: string; label: string }[]>(() => {
     })
   })
   return [...targets].sort().map((t) => {
-    const label = t.replace(/^BARAŻ\s*/i, '').trim()
+    const label = t.replace(/^BARAŻ\s*/i, '').replace(/^O\s+/i, '').trim()
     return { id: t, label: label || t }
   })
 })
