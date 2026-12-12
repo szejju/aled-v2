@@ -3,13 +3,64 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#06090f" />
-    <title>Amatorska Liga e-Darta | Centrum ligi</title>
+    <script>
+      if (location.hostname.includes('web.app') || location.hostname.includes('firebaseapp.com')) {
+        location.replace('https://ale-dart.pl' + location.pathname + location.search + location.hash)
+      }
+    </script>
+    <title>Amatorska Liga e-Darta | Polska Liga Darta Online | Oficjalny Portal Rozgrywek</title>
     <meta
       name="description"
-      content="Amatorska Liga e-Darta – wyniki na żywo, terminarz, power ranking, liderzy dywizji i najnowsze newsy z rozgrywek darta online."
+      content="Oficjalny portal Amatorskiej Ligi e-Darta (ALeD). Tabele, terminarze, statystyki graczy, wyniki na żywo i zapisy do rozgrywek polskiej ligi darta online."
     />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://ale-dart.pl/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Amatorska Liga e-Darta" />
+    <meta property="og:locale" content="pl_PL" />
+    <meta property="og:url" content="https://ale-dart.pl/" />
+    <meta property="og:title" content="Amatorska Liga e-Darta | Oficjalny Portal Rozgrywek" />
+    <meta property="og:description" content="Ogólnopolska liga e-darta online. Tabele, terminarze, rankingi i puchar ligi." />
+    <meta property="og:image" content="https://ale-dart.pl/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:alt" content="Amatorska Liga e-Darta" />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Amatorska Liga e-Darta | Oficjalny Portal Rozgrywek" />
+    <meta name="twitter:description" content="Oficjalny portal ligi e-darta. Tabele, terminarze i wyniki." />
+    <meta name="twitter:image" content="https://ale-dart.pl/og-image.png" />
+
+    <meta name="theme-color" content="#06090f" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="ALeD" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SportsOrganization",
+        "name": "Amatorska Liga e-Darta",
+        "alternateName": ["ALE-Dart", "ALeD"],
+        "url": "https://ale-dart.pl",
+        "logo": "https://ale-dart.pl/pwa-512x512.png",
+        "description": "Ogólnopolska amatorska liga online w darta elektronicznego (e-dart). Regularne sezony, puchar ligi, statystyki i rankingi graczy.",
+        "sport": "Darts",
+        "sameAs": [
+          "https://discord.gg/Q9kXAddFCW",
+          "https://discord.com/invite/RU4RZUTZZU",
+          "https://www.facebook.com/profile.php?id=61573328798869",
+          "https://www.tiktok.com/@aledarts4"
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -25,18 +76,12 @@
     </script>
   </head>
   <body class="min-h-dvh">
-    
-    <!-- Tło (przeniosłem z Twojego HTMLa) -->
     <div aria-hidden="true" class="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       <div class="grid-noise absolute inset-0 [mask-image:radial-gradient(ellipse_at_top,black_20%,transparent_70%)]"></div>
       <div class="absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-lime/10 blur-[140px] light:bg-lime/20"></div>
     </div>
 
-    <!-- TUTAJ VUE BĘDZIE WSTRZYKIWAĆ KOMPONENTY (App.vue) -->
     <div id="app"></div>
-
-    <!-- PODPIĘCIE SILNIKA VUE (Tego brakowało!) -->
     <script type="module" src="/src/main.ts"></script>
-    
   </body>
 </html>

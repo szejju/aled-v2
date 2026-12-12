@@ -11,6 +11,11 @@ import { useAuth } from '@/composables/useAuth'
 import { useSeason } from '@/composables/useSeason'
 import { useToast } from '@/composables/useToast'
 import { errorText } from '@/utils/errorText'
+import {
+  emptyPlayerAchievements,
+  readStoredPlayerAchievements,
+  type PlayerAchievements,
+} from '@/utils/achievementsCatalog'
 import { officialCupStats, officialLeagueStats } from '@/utils/leagueDpi'
 import { uploadToCloudinary } from '@/services/cloudinary'
 import {
@@ -124,6 +129,10 @@ const playerStats = ref<ProfileStatsSet>({
   puchar: emptyStats(),
   lato: emptyStats(),
 })
+const achievementsLoading = ref(false)
+const achievementsError = ref('')
+const playerAchievements = ref<PlayerAchievements | null>(null)
+let achievementsTicket = 0
 const enrollmentData = ref<EnrollmentData>({
   verifyAvg: 'none', verifyCam: 'none', enrolledSeason: null, currentSeason: currentSeason.value,
 })
@@ -203,6 +212,27 @@ async function fetchPlayerProfile(id: string) {
     console.error('[ProfileView] fetchPlayer:', e)
   } finally {
     playerLoading.value = false
+  }
+}
+
+/** Półka kariery. Nie blokuje statystyk Ligi — własny stan ładowania. */
+async function fetchAchievements(id: string) {
+  const ticket = ++achievementsTicket
+  achievementsLoading.value = true
+  achievementsError.value = ''
+  playerAchievements.value = null
+  try {
+    const snap = await get(dbRef(getDatabaseClient(), `achievements/${id}`))
+    if (ticket !== achievementsTicket) return
+    playerAchievements.value = readStoredPlayerAchievements(snap.val())
+  } catch (error: unknown) {
+    if (ticket !== achievementsTicket) return
+    console.error('[ProfileView] gablota:', error)
+    achievementsError.value = 'Nie udało się wczytać gabloty osiągnięć.'
+    playerAchievements.value = null
+    showToast(achievementsError.value, 'error')
+  } finally {
+    if (ticket === achievementsTicket) achievementsLoading.value = false
   }
 }
 
@@ -540,8 +570,13 @@ watch([playerId, seasonReady, currentSeason, authLoading], async ([id, ready, , 
     leagueMatches.value = []
     barrageMatches.value = []
     cupMatches.value = []
+    achievementsTicket += 1
+    achievementsLoading.value = false
+    achievementsError.value = ''
+    playerAchievements.value = emptyPlayerAchievements()
     return
   }
+  void fetchAchievements(id)
   await fetchPlayerProfile(id)
   if (ticket !== profileLoad) return
   await fetchScheduleDates()
@@ -948,6 +983,9 @@ async function handleDecision(data: {
         :player-full-name="playerFullName"
         :player-id="playerId"
         :table-loading="tableLoading || playerLoading"
+        :achievements="playerAchievements"
+        :achievements-loading="achievementsLoading"
+        :achievements-error="achievementsError"
       />
     </div>
 <!-- ================================================================ -->

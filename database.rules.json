@@ -28,6 +28,10 @@
       ".read": true,
       ".write": "auth != null && auth.token.admin == true"
     },
+    "achievements": {
+      ".read": true,
+      ".write": false
+    },
 
     "penalties": {
       ".read": "auth != null",

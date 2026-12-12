@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { applyDocumentSeo } from '@/router/seo'
 import { fetchLeagueNews, newsCover, renderNewsBody, type LeagueNews } from '@/services/news'
 
 const route = useRoute()
@@ -23,6 +24,15 @@ const selectedArticle = computed(() => {
 const selectedIndex = computed(() => {
   if (!selectedArticle.value) return 0
   return articles.value.findIndex((article) => article.id === selectedArticle.value?.id)
+})
+
+watch([routeId, selectedArticle], ([id, article]) => {
+  if (!id || !article) return
+  applyDocumentSeo({
+    title: `${article.title} | Amatorska Liga e-Darta`,
+    description: article.excerpt || 'Aktualność Amatorskiej Ligi e-Darta.',
+    path: `/news/${article.id}`,
+  })
 })
 
 function cover(article: LeagueNews, index: number): string {

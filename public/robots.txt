@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /lato/terminarz
+Disallow: /admin
+Disallow: /profil
+Disallow: /player
+Disallow: /debug-modals
+Disallow: /lato
+
+Sitemap: https://ale-dart.pl/sitemap.xml

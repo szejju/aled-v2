@@ -1,10 +1,13 @@
 <script setup lang="ts">
 /**
- * ProfileStats – siatka statystyk z przełącznikiem LIGA / PUCHAR / LATO.
+ * ProfileStats – siatka statystyk z przełącznikiem LIGA / PUCHAR / LATO / GABLOTA.
  * Liga Lato nie ma DPI. Liczby przychodzą z getSummerPlayerStats.
+ * Gablota czyta półkę /achievements i pokazuje jej skrót.
  */
 import { computed, ref } from 'vue'
 import ProfileMiniTable, { type StandingEntry } from '@/components/profile/ProfileMiniTable.vue'
+import ProfileAchievementShelf from '@/components/profile/ProfileAchievementShelf.vue'
+import { ACHIEVEMENT_COLORS, type PlayerAchievements } from '@/utils/achievementsCatalog'
 
 export interface StatsRow {
   dpi?: number
@@ -21,7 +24,7 @@ export interface ProfileStatsSet {
   lato: StatsRow
 }
 
-type StatsMode = 'LIGA' | 'PUCHAR' | 'LATO'
+type StatsMode = 'LIGA' | 'PUCHAR' | 'LATO' | 'GABLOTA'
 
 interface Props {
   stats: ProfileStatsSet
@@ -30,6 +33,9 @@ interface Props {
   playerFullName?: string
   playerId?: string
   tableLoading?: boolean
+  achievements?: PlayerAchievements | null
+  achievementsLoading?: boolean
+  achievementsError?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -38,12 +44,20 @@ const props = withDefaults(defineProps<Props>(), {
   playerFullName: '',
   playerId: '',
   tableLoading: false,
+  achievements: null,
+  achievementsLoading: false,
+  achievementsError: '',
 })
 const mode = ref<StatsMode>('LIGA')
 
-const currentStats = computed<StatsRow>(() => props.stats[mode.value === 'LIGA' ? 'liga' : mode.value === 'PUCHAR' ? 'puchar' : 'lato'])
+const currentStats = computed<StatsRow>(() => {
+  if (mode.value === 'PUCHAR') return props.stats.puchar
+  if (mode.value === 'LATO') return props.stats.lato
+  return props.stats.liga
+})
 
 const isLiga = computed(() => mode.value === 'LIGA')
+const isCabinet = computed(() => mode.value === 'GABLOTA')
 const accentText = computed(() => {
   if (mode.value === 'PUCHAR') return 'text-purple-400'
   if (mode.value === 'LATO') return 'text-amber-300'
@@ -67,23 +81,42 @@ const skeleton = computed(() => props.loading)
   <div class="bento p-6 flex flex-col h-fit">
     <div class="mb-6">
       <h3 class="font-display font-extrabold text-lg uppercase tracking-tight text-fg">Twoje Osiągnięcia</h3>
-      <div class="mt-3 inline-flex bg-surface-2 border border-line rounded-xl p-1">
-        <button @click="mode = 'LIGA'"
+      <div class="mt-3 inline-flex max-w-full flex-wrap bg-surface-2 border border-line rounded-xl p-1">
+        <button type="button" @click="mode = 'LIGA'"
           :class="['px-3 py-2 text-xs font-extrabold uppercase tracking-wider rounded-lg transition-all', mode === 'LIGA' ? 'bg-lime text-on-lime' : 'text-muted hover:text-fg']">
           Liga
         </button>
-        <button @click="mode = 'PUCHAR'"
+        <button type="button" @click="mode = 'PUCHAR'"
           :class="['px-3 py-2 text-xs font-extrabold uppercase tracking-wider rounded-lg transition-all', mode === 'PUCHAR' ? 'bg-purple-500 text-white' : 'text-muted hover:text-fg']">
           Puchar
         </button>
-        <button @click="mode = 'LATO'"
+        <button type="button" @click="mode = 'LATO'"
           :class="['px-3 py-2 text-xs font-extrabold uppercase tracking-wider rounded-lg transition-all', mode === 'LATO' ? 'bg-amber-500 text-stone-950' : 'text-muted hover:text-fg']">
           Lato
+        </button>
+        <button
+          type="button"
+          class="px-3 py-2 text-xs font-extrabold uppercase tracking-wider rounded-lg transition-all"
+          :class="mode === 'GABLOTA' ? 'text-stone-950' : 'text-muted hover:text-fg'"
+          :style="mode === 'GABLOTA' ? { backgroundColor: ACHIEVEMENT_COLORS.trophyGold } : undefined"
+          @click="mode = 'GABLOTA'"
+        >
+          Gablota
         </button>
       </div>
     </div>
 
-    <template v-if="skeleton">
+    <template v-if="isCabinet">
+      <div v-if="achievementsError" class="rounded-xl bg-danger/10 px-4 py-3 text-sm text-danger">
+        {{ achievementsError }}
+      </div>
+      <div v-else-if="achievementsLoading || !achievements" class="flex flex-col gap-2">
+        <div v-for="i in 5" :key="i" class="h-10 animate-pulse rounded-xl bg-surface-2" />
+      </div>
+      <ProfileAchievementShelf v-else :achievements="achievements" />
+    </template>
+
+    <template v-else-if="skeleton">
       <div class="grid grid-cols-2 gap-3 flex-1">
         <div v-for="i in 6" :key="i" class="h-16 bg-surface-2 rounded-xl animate-pulse" />
       </div>

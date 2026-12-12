@@ -18,6 +18,49 @@
       "**/.*",
       "**/node_modules/**"
     ],
+    "redirects": [
+      { "source": "/terminarz", "destination": "/mecze", "type": 301 },
+      { "source": "/terminarz/", "destination": "/mecze", "type": 301 },
+      { "source": "/newsy", "destination": "/news", "type": 301 },
+      { "source": "/newsy/", "destination": "/news", "type": 301 },
+      { "source": "/moje-konto", "destination": "/profil", "type": 301 },
+      { "source": "/moje-konto/", "destination": "/profil", "type": 301 },
+      { "source": "/views/home.html", "destination": "/", "type": 301 },
+      { "source": "/views/terminarz.html", "destination": "/mecze", "type": 301 },
+      { "source": "/views/newsy.html", "destination": "/news", "type": 301 },
+      { "source": "/views/moje-konto.html", "destination": "/profil", "type": 301 },
+      { "source": "/views/tabela.html", "destination": "/tabela", "type": 301 },
+      { "source": "/views/puchar.html", "destination": "/puchar", "type": 301 },
+      { "source": "/views/zawodnicy.html", "destination": "/zawodnicy", "type": 301 },
+      { "source": "/views/rankingi.html", "destination": "/rankingi", "type": 301 },
+      { "source": "/views/archiwum.html", "destination": "/archiwum", "type": 301 },
+      { "source": "/views/login.html", "destination": "/login", "type": 301 },
+      { "source": "/views/register.html", "destination": "/register", "type": 301 },
+      { "source": "/views/admin.html", "destination": "/admin", "type": 301 },
+      { "source": "/views/poczekalnia.html", "destination": "/", "type": 301 },
+      { "source": "/img/og-image.png", "destination": "/og-image.png", "type": 301 }
+    ],
+    "headers": [
+      {
+        "source": "/sw.js",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/sw-v2.js",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/registerSW.js",
+        "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      },
+      {
+        "source": "/manifest.webmanifest",
+        "headers": [
+          { "key": "Content-Type", "value": "application/manifest+json" },
+          { "key": "Cache-Control", "value": "no-cache" }
+        ]
+      }
+    ],
     "rewrites": [
       {
         "source": "**",
