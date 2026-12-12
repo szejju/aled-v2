@@ -5,8 +5,8 @@
 // ============================================================================
 
 import { HttpsError, onCall, type FunctionsErrorCode } from "firebase-functions/v2/https";
-import { db } from "../database/connection.js";
-import * as admin from "firebase-admin";
+import type { DataSnapshot, Database } from "firebase-admin/database";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, divisionZeroPairKey, isDivisionZero } from "../league/divisionZero.js";
 import { parseLeagueStartMs, plausibleLocalTimestamp, roundCalendarBounds } from "../league/roundWindow.js";
 import { isPlayoffRecord } from "../league/playoff.js";
@@ -33,7 +33,7 @@ function rethrowCallable(error: unknown, fallback: string): never {
   throw new HttpsError("internal", fallback);
 }
 
-function firstPlayer(snapshot: admin.database.DataSnapshot): { id: string; data: Record<string, unknown> } | null {
+function firstPlayer(snapshot: DataSnapshot): { id: string; data: Record<string, unknown> } | null {
   if (!snapshot.exists()) return null;
   const record = snapshot.val();
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -72,7 +72,7 @@ function authEmail(request: { auth?: { token?: { email?: unknown } } | null }): 
 
 const OPENABLE_STATUSES = new Set(["", "scheduled", "upcoming", "unscheduled"]);
 
-async function leagueStartMs(database: admin.database.Database): Promise<number | null> {
+async function leagueStartMs(database: Database): Promise<number | null> {
   const [sched, legacy, start] = await Promise.all([
     database.ref("settings/scheduleDates").once("value"),
     database.ref("settings/leagueStartDate").once("value"),
@@ -100,7 +100,7 @@ interface ProposalInput {
 
 /** Wspólna walidacja terminu dla propozycji i kontrpropozycji. */
 async function proposalUpdate(
-  database: admin.database.Database,
+  database: Database,
   playerId: string,
   round: unknown,
   input: ProposalInput,
@@ -128,7 +128,7 @@ async function proposalUpdate(
       proposedBy: playerId,
       status: "proposed",
       exceptionReason: null,
-      updatedAt: admin.database.ServerValue.TIMESTAMP,
+      updatedAt: SERVER_TIMESTAMP,
     };
   }
   if (isException) {
@@ -158,7 +158,7 @@ async function proposalUpdate(
     proposedBy: playerId,
     status: isException ? "pending_exception" : "proposed",
     exceptionReason: isException ? reason : null,
-    updatedAt: admin.database.ServerValue.TIMESTAMP,
+    updatedAt: SERVER_TIMESTAMP,
   };
 }
 
@@ -282,7 +282,7 @@ export const respondToMatchDate = onCall(
 
       if (action === "accept") {
         await mr.update({
-          status: "accepted", updatedAt: admin.database.ServerValue.TIMESTAMP,
+          status: "accepted", updatedAt: SERVER_TIMESTAMP,
         });
         return { success: true, message: "Termin zaakceptowany!" };
       }
@@ -325,7 +325,7 @@ export const respondToMatchDate = onCall(
           [`${basePath}/${matchId}/proposedTimestamp`]: null,
           [`${basePath}/${matchId}/proposerId`]: null,
           [`${basePath}/${matchId}/proposedBy`]: null,
-          [`${basePath}/${matchId}/updatedAt`]: admin.database.ServerValue.TIMESTAMP,
+          [`${basePath}/${matchId}/updatedAt`]: SERVER_TIMESTAMP,
         };
         if (left && right) updates[`${DIVISION_ZERO_PAIRS}/${divisionZeroPairKey(left, right)}`] = null;
         await dbRef.ref().update(updates);
@@ -336,7 +336,7 @@ export const respondToMatchDate = onCall(
         status: "upcoming",
         proposedDate: null, proposedTime: null, proposedTimestamp: null,
         proposerId: null, proposedBy: null,
-        updatedAt: admin.database.ServerValue.TIMESTAMP,
+        updatedAt: SERVER_TIMESTAMP,
       });
       return { success: true, message: "Propozycja odrzucona." };
     } catch (error: unknown) {
@@ -498,7 +498,7 @@ export const submitMatchResult = onCall(
 
       const pendingProtocol = {
         submittedBy: playerId,
-        timestamp: admin.database.ServerValue.TIMESTAMP,
+        timestamp: SERVER_TIMESTAMP,
         score1: setA, score2: setB,
         legs1: legA, legs2: legB,
         p1Stats: left, p2Stats: right,

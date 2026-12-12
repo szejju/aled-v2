@@ -2,9 +2,8 @@
  * Zapis układu losowania i przydziału grup na kolejny sezon.
  * Zapis idzie stąd, po weryfikacji admina, a nie wprost z przeglądarki.
  */
-import * as functions from "firebase-functions";
-import { getAuth } from "firebase-admin/auth";
-import { adminInstance, db } from "../database/connection.js";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
+import { adminAuth, db } from "../database/connection.js";
 import { isDivisionZero } from "../league/divisionZero.js";
 import {
   isErasedPlayer,
@@ -18,7 +17,7 @@ import {
 } from "../league/groupDrawStore.js";
 
 const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await getAuth(adminInstance()).getUser(uid);
+  const userRecord = await adminAuth().getUser(uid);
   const email = (userRecord.email || "").toLowerCase();
   const snap = await db().ref("settings/adminEmails").once("value");
   const raw = snap.val();
@@ -33,25 +32,25 @@ const verifyAdmin = async (uid: string): Promise<boolean> => {
   return adminEmails.includes(email);
 };
 
-async function requireAdmin(request: functions.https.CallableRequest): Promise<void> {
+async function requireAdmin(request: CallableRequest): Promise<void> {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   if (!(await verifyAdmin(uid))) {
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień admina.");
+    throw new HttpsError("permission-denied", "Brak uprawnień admina.");
   }
 }
 
 /** Odczyt układu koszyków. Reguły RTDB wymagają claimu `admin`, którego to konto nie dostaje. */
-export const loadGroupDrawDrafts = functions.https.onCall(async (request) => {
+export const loadGroupDrawDrafts = onCall(async (request) => {
   await requireAdmin(request);
   const snap = await db().ref("settings/groupDrawDrafts").once("value");
   return { drafts: snap.val() ?? null };
 });
 
-export const saveGroupDrawDraft = functions.https.onCall(async (request) => {
+export const saveGroupDrawDraft = onCall(async (request) => {
   await requireAdmin(request);
   const parsed = normalizeDrawDraft(request.data);
-  if (!parsed.ok) throw new functions.https.HttpsError("invalid-argument", parsed.message);
+  if (!parsed.ok) throw new HttpsError("invalid-argument", parsed.message);
 
   const { level, draft } = parsed;
   const draftRef = db().ref(`settings/groupDrawDrafts/${level}`);
@@ -68,10 +67,10 @@ export const saveGroupDrawDraft = functions.https.onCall(async (request) => {
   return { success: true, message: "Zapisano układ losowania." };
 });
 
-export const saveNextSeasonGroupDraw = functions.https.onCall(async (request) => {
+export const saveNextSeasonGroupDraw = onCall(async (request) => {
   await requireAdmin(request);
   const parsed = normalizeSeasonDraw(request.data);
-  if (!parsed.ok) throw new functions.https.HttpsError("invalid-argument", parsed.message);
+  if (!parsed.ok) throw new HttpsError("invalid-argument", parsed.message);
 
   const { level, groupCount, groups } = parsed.draw;
   const database = db();
@@ -88,13 +87,13 @@ export const saveNextSeasonGroupDraw = functions.https.onCall(async (request) =>
   for (const id of ids) {
     const player = roster[id];
     if (!player || typeof player !== "object") {
-      throw new functions.https.HttpsError("failed-precondition", "W składzie jest zawodnik, którego nie ma w bazie.");
+      throw new HttpsError("failed-precondition", "W składzie jest zawodnik, którego nie ma w bazie.");
     }
     if (isDivisionZero(readPlayerDiv(player))) {
-      throw new functions.https.HttpsError("failed-precondition", "Graczy z Dywizji 0 nie obejmuje losowanie grup.");
+      throw new HttpsError("failed-precondition", "Graczy z Dywizji 0 nie obejmuje losowanie grup.");
     }
     if (isErasedPlayer(player)) {
-      throw new functions.https.HttpsError("failed-precondition", "Wymazanego zawodnika nie da się przypisać na kolejny sezon.");
+      throw new HttpsError("failed-precondition", "Wymazanego zawodnika nie da się przypisać na kolejny sezon.");
     }
   }
 

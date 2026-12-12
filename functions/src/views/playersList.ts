@@ -1,11 +1,11 @@
 // functions/src/views/playersList.ts
-import * as functions from 'firebase-functions';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db } from '../database/connection.js';
 import { StatsEngine } from '../stats_engine/calculator';
 import { collectOfficialLeagueMatches } from '../league/table';
 import { readStoredPlayerAchievements } from '../league/achievementsCatalog.js';
 
-export const getPlayersList = functions.https.onCall(async (request) => {
+export const getPlayersList = onCall(async (request) => {
   const division = request.data?.division || null; // np. "DYWIZJA 1"
   const group = request.data?.group || null;
 
@@ -67,6 +67,6 @@ export const getPlayersList = functions.https.onCall(async (request) => {
 
   } catch (error: any) {
     console.error('Błąd podczas pobierania listy zawodników:', error);
-    throw new functions.https.HttpsError('internal', error.message);
+    throw new HttpsError('internal', error.message);
   }
 });

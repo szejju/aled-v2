@@ -26,6 +26,8 @@ import {
   cardHeight,
   copyCardPng,
   copyPosterPng,
+  downloadCardPng,
+  downloadPosterPng,
   drawPoster,
   drawStoryCard,
   ensureCardFonts,
@@ -111,6 +113,11 @@ const sections = computed(() => {
   ]
 })
 
+const posterBusy = computed(() => {
+  const id = pack.value?.poster.id
+  return id != null && (busyId.value === id || busyId.value === `${id}:save`)
+})
+
 const poolNote = computed(() => {
   const count = pack.value?.pool ?? 0
   if (mode.value === 'preview') {
@@ -188,6 +195,23 @@ async function copyPoster() {
   }
 }
 
+async function downloadPoster() {
+  const poster = pack.value?.poster
+  if (!poster || busyId.value) return
+  busyId.value = `${poster.id}:save`
+  hint.value = ''
+  try {
+    await downloadPosterPng(poster, format.value)
+    hintOk.value = true
+    hint.value = 'Grafika pobrana jako plik PNG.'
+  } catch (err: unknown) {
+    hintOk.value = false
+    hint.value = errorText(err)
+  } finally {
+    busyId.value = ''
+  }
+}
+
 async function copyImage(card: StoryCard) {
   if (busyId.value) return
   busyId.value = card.id
@@ -198,6 +222,22 @@ async function copyImage(card: StoryCard) {
     hint.value = result === 'copied'
       ? 'Kafelek jest w schowku. Wklej go w relację albo na tablicę.'
       : 'Przeglądarka nie przyjęła obrazka do schowka. Zapisałem plik PNG.'
+  } catch (err: unknown) {
+    hintOk.value = false
+    hint.value = errorText(err)
+  } finally {
+    busyId.value = ''
+  }
+}
+
+async function downloadImage(card: StoryCard) {
+  if (busyId.value) return
+  busyId.value = `${card.id}:save`
+  hint.value = ''
+  try {
+    await downloadCardPng(card, format.value)
+    hintOk.value = true
+    hint.value = 'Kafelek pobrany jako plik PNG.'
   } catch (err: unknown) {
     hintOk.value = false
     hint.value = errorText(err)
@@ -342,14 +382,22 @@ onMounted(() => void loadSchedule())
           <h4 class="font-display text-sm font-extrabold uppercase tracking-widest text-fg">
             {{ mode === 'preview' ? 'Grafika zapowiedzi' : 'Grafika podsumowania' }}
           </h4>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button
               type="button"
               class="rounded-lg bg-lime px-3 py-1.5 font-display text-[10px] font-extrabold uppercase tracking-widest text-on-lime disabled:opacity-50"
-              :disabled="busyId === pack.poster.id"
+              :disabled="posterBusy"
               @click="copyPoster"
             >
               {{ busyId === pack.poster.id ? 'Kopiuję...' : 'Kopiuj grafikę' }}
+            </button>
+            <button
+              type="button"
+              class="rounded-lg border border-line bg-fg/5 px-3 py-1.5 font-display text-[10px] font-extrabold uppercase tracking-widest text-fg/80 hover:bg-fg/10 disabled:opacity-50"
+              :disabled="posterBusy"
+              @click="downloadPoster"
+            >
+              {{ busyId === `${pack.poster.id}:save` ? 'Pobieram...' : 'Pobierz grafikę' }}
             </button>
             <button
               type="button"
@@ -384,14 +432,22 @@ onMounted(() => void loadSchedule())
             <p class="mt-2 text-[11px] leading-snug text-muted">
               <span v-if="card.kind === 'match'" class="font-bold text-fg">{{ index + 1 }}. </span>{{ card.because }}
             </p>
-            <div class="mt-2 flex gap-2">
+            <div class="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
                 class="rounded-lg bg-lime px-3 py-1.5 font-display text-[10px] font-extrabold uppercase tracking-widest text-on-lime disabled:opacity-50"
-                :disabled="busyId === card.id"
+                :disabled="busyId === card.id || busyId === `${card.id}:save`"
                 @click="copyImage(card)"
               >
                 {{ busyId === card.id ? 'Kopiuję...' : 'Kopiuj kafelek' }}
+              </button>
+              <button
+                type="button"
+                class="rounded-lg border border-line bg-fg/5 px-3 py-1.5 font-display text-[10px] font-extrabold uppercase tracking-widest text-fg/80 hover:bg-fg/10 disabled:opacity-50"
+                :disabled="busyId === card.id || busyId === `${card.id}:save`"
+                @click="downloadImage(card)"
+              >
+                {{ busyId === `${card.id}:save` ? 'Pobieram...' : 'Pobierz kafelek' }}
               </button>
               <button
                 type="button"

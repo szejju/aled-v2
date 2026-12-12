@@ -1,5 +1,5 @@
 // functions/src/views/tables.ts
-import * as functions from 'firebase-functions';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db } from '../database/connection.js';
 import { StatsEngine } from '../stats_engine/calculator';
 import { isDivisionZero } from '../league/divisionZero.js';
@@ -8,13 +8,13 @@ import { collectOfficialLeagueMatches, sortLeagueTable } from '../league/table.j
 /**
  * Cloud Function zwracająca gotową, przeliczoną i posortowaną tabelę dla wskazanej dywizji.
  */
-export const getDivisionTable = functions.https.onCall(async (request) => {
+export const getDivisionTable = onCall(async (request) => {
   const division = request.data?.division; // np. "DYWIZJA 1"
   if (!division) {
-    throw new functions.https.HttpsError('invalid-argument', 'Musisz podać nazwę dywizji.');
+    throw new HttpsError('invalid-argument', 'Musisz podać nazwę dywizji.');
   }
   if (isDivisionZero(division)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Tabela Dywizji 0 ma osobny odczyt.');
+    throw new HttpsError('invalid-argument', 'Tabela Dywizji 0 ma osobny odczyt.');
   }
 
   try {
@@ -92,6 +92,6 @@ export const getDivisionTable = functions.https.onCall(async (request) => {
 
   } catch (error: any) {
     console.error('Błąd podczas pobierania tabeli:', error);
-    throw new functions.https.HttpsError('internal', error.message);
+    throw new HttpsError('internal', error.message);
   }
 });

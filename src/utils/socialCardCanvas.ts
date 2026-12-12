@@ -84,6 +84,22 @@ export function drawStoryCard(
 }
 
 export async function copyCardPng(card: StoryCard, format: CardFormat): Promise<'copied' | 'downloaded'> {
+  const blob = await renderCardBlob(card, format)
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('no-clipboard')
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    return 'copied'
+  } catch {
+    downloadBlob(blob, fileName(card))
+    return 'downloaded'
+  }
+}
+
+export async function downloadCardPng(card: StoryCard, format: CardFormat): Promise<void> {
+  downloadBlob(await renderCardBlob(card, format), fileName(card))
+}
+
+async function renderCardBlob(card: StoryCard, format: CardFormat): Promise<Blob> {
   await ensureCardFonts()
   const logo = await loadCardLogo()
   const height = cardHeight(format)
@@ -93,14 +109,7 @@ export async function copyCardPng(card: StoryCard, format: CardFormat): Promise<
   drawStoryCard(canvas, card, logo, height)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Nie udało się przygotować obrazka.')
-  try {
-    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('no-clipboard')
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-    return 'copied'
-  } catch {
-    downloadBlob(blob, fileName(card))
-    return 'downloaded'
-  }
+  return blob
 }
 
 function drawHeader(ctx: CanvasRenderingContext2D, kicker: string, logo: HTMLImageElement | null) {
@@ -173,6 +182,22 @@ export function drawPoster(
 }
 
 export async function copyPosterPng(poster: StoryPoster, format: CardFormat): Promise<'copied' | 'downloaded'> {
+  const blob = await renderPosterBlob(poster, format)
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('no-clipboard')
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+    return 'copied'
+  } catch {
+    downloadBlob(blob, posterFileName(poster))
+    return 'downloaded'
+  }
+}
+
+export async function downloadPosterPng(poster: StoryPoster, format: CardFormat): Promise<void> {
+  downloadBlob(await renderPosterBlob(poster, format), posterFileName(poster))
+}
+
+async function renderPosterBlob(poster: StoryPoster, format: CardFormat): Promise<Blob> {
   await ensureCardFonts()
   const logo = await loadCardLogo()
   const height = cardHeight(format)
@@ -182,16 +207,12 @@ export async function copyPosterPng(poster: StoryPoster, format: CardFormat): Pr
   drawPoster(canvas, poster, logo, height)
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
   if (!blob) throw new Error('Nie udało się przygotować obrazka.')
+  return blob
+}
+
+function posterFileName(poster: StoryPoster): string {
   const kind = poster.fixture ? 'zapowiedz' : 'podsumowanie'
-  const name = `aled-${kind}-${poster.kicker.replace(/\s+/g, '-').toLocaleLowerCase('pl')}.png`
-  try {
-    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('no-clipboard')
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
-    return 'copied'
-  } catch {
-    downloadBlob(blob, name)
-    return 'downloaded'
-  }
+  return `aled-${kind}-${poster.kicker.replace(/\s+/g, '-').toLocaleLowerCase('pl')}.png`
 }
 
 function drawFeat(ctx: CanvasRenderingContext2D, card: StoryCard, height: number) {
@@ -511,5 +532,5 @@ function downloadBlob(blob: Blob, name: string) {
   link.href = url
   link.download = name
   link.click()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

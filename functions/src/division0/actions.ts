@@ -2,8 +2,8 @@
 // Zapis tylko z Cloud Functions. Mecze nie wchodzą do DPI, Gabloty ani Gali.
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import * as admin from "firebase-admin";
-import { db } from "../database/connection.js";
+import type { DataSnapshot, Database } from "firebase-admin/database";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { verifyAdmin } from "../admin/auth.js";
 import {
   DIVISION_ZERO_LABEL,
@@ -73,7 +73,7 @@ function positiveInt(value: unknown, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
-function firstPlayer(snapshot: admin.database.DataSnapshot): { id: string; data: Record<string, unknown> } | null {
+function firstPlayer(snapshot: DataSnapshot): { id: string; data: Record<string, unknown> } | null {
   if (!snapshot.exists()) return null;
   const record = snapshot.val();
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -114,7 +114,7 @@ function verifiedShot(value: unknown): boolean {
   return text(value) === "verified";
 }
 
-async function currentSeason(database: admin.database.Database): Promise<number> {
+async function currentSeason(database: Database): Promise<number> {
   const snap = await database.ref("settings/currentSeason").once("value");
   return positiveInt(snap.val(), 1);
 }
@@ -244,7 +244,7 @@ export const createDivisionZeroMatch = onCall({ cors: true }, async (request) =>
       proposedBy: player.id,
       score1: "",
       score2: "",
-      createdAt: admin.database.ServerValue.TIMESTAMP,
+      createdAt: SERVER_TIMESTAMP,
     });
   } catch (error) {
     await pairRef.set(null);
@@ -382,7 +382,7 @@ export const promoteFromDivisionZero = onCall({ cors: true }, async (request) =>
   updates[`players/${oldPlayerId}/div`] = null;
   updates[`players/${oldPlayerId}/rosterHold`] = {
     reason: "replaced",
-    at: admin.database.ServerValue.TIMESTAMP,
+    at: SERVER_TIMESTAMP,
     previousDiv,
     replacedById: newPlayerId,
     replacedByName: fullName,

@@ -5,9 +5,9 @@
 // ============================================================================
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import * as admin from "firebase-admin";
+import type { DataSnapshot, Database } from "firebase-admin/database";
 import { verifyAdmin } from "../admin/auth.js";
-import { db } from "../database/connection.js";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { checkoutProblem, parseAverage, shortLegMinimum } from "../matches/protocolRules.js";
 import { plausibleLocalTimestamp } from "../league/roundWindow.js";
 import { chosenWalkoverMargin, LEAGUE_WALKOVER_MARGINS } from "../league/walkover.js";
@@ -54,7 +54,7 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function firstPlayer(snapshot: admin.database.DataSnapshot): { id: string; data: Record<string, unknown> } | null {
+function firstPlayer(snapshot: DataSnapshot): { id: string; data: Record<string, unknown> } | null {
   if (!snapshot.exists()) return null;
   const record = snapshot.val();
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -148,7 +148,7 @@ export const registerForSummerLeague = onCall(
         uid,
         name,
         playerId: player.id,
-        registeredAt: admin.database.ServerValue.TIMESTAMP,
+        registeredAt: SERVER_TIMESTAMP,
       };
 
       // Transakcja na samym węźle uczestników: limit i powtórny zapis
@@ -274,7 +274,7 @@ export const proposeSummerMatchDate = onCall(
         proposerId: uid,
         proposedBy: uid,
         status: "proposed",
-        updatedAt: admin.database.ServerValue.TIMESTAMP,
+        updatedAt: SERVER_TIMESTAMP,
       });
       return { success: true, message: "Propozycja wysłana do rywala." };
     } catch (error: unknown) {
@@ -333,7 +333,7 @@ export const respondToSummerMatchDate = onCall(
       if (action === "accept") {
         await matchRef.update({
           status: "accepted",
-          updatedAt: admin.database.ServerValue.TIMESTAMP,
+          updatedAt: SERVER_TIMESTAMP,
         });
         return { success: true, message: "Termin zaakceptowany." };
       }
@@ -346,7 +346,7 @@ export const respondToSummerMatchDate = onCall(
           proposedTimestamp: null,
           proposerId: null,
           proposedBy: null,
-          updatedAt: admin.database.ServerValue.TIMESTAMP,
+          updatedAt: SERVER_TIMESTAMP,
         });
         return { success: true, message: "Propozycja odrzucona." };
       }
@@ -367,7 +367,7 @@ export const respondToSummerMatchDate = onCall(
         proposerId: uid,
         proposedBy: uid,
         status: "proposed",
-        updatedAt: admin.database.ServerValue.TIMESTAMP,
+        updatedAt: SERVER_TIMESTAMP,
       });
       return { success: true, message: "Kontrpropozycja wysłana do rywala." };
     } catch (error: unknown) {
@@ -521,7 +521,7 @@ function readScreen(value: unknown): string | null {
  * Nie czyta i nie zapisuje `/players`, `/schedule` ani niczego, co zasila DPI.
  * `set` na całym węźle tabeli, bo scalenie zostawiłoby graczy, którzy już nie powinni w niej być.
  */
-export async function recalculateSummerStandings(db: admin.database.Database): Promise<void> {
+export async function recalculateSummerStandings(db: Database): Promise<void> {
   const scheduleRef = db.ref(`${SUMMER_ROOT}/schedule`);
   const participantsRef = db.ref(`${SUMMER_ROOT}/participants`);
   const standingsRef = db.ref(`${SUMMER_ROOT}/standings`);
@@ -783,7 +783,7 @@ export const rejectSummerMatchResult = onCall(
           isRejected: true,
           timestamp: Date.now(),
         },
-        updatedAt: admin.database.ServerValue.TIMESTAMP,
+        updatedAt: SERVER_TIMESTAMP,
       });
       return { success: true, message: "Protokół odesłany do poprawy." };
     } catch (error: unknown) {
@@ -858,7 +858,7 @@ function summerAdminPatch(
   p2: string,
 ): Record<string, unknown> {
   const stamp = {
-    timestamp: admin.database.ServerValue.TIMESTAMP,
+    timestamp: SERVER_TIMESTAMP,
     submittedBy: uid,
     pendingProtocol: null,
   };

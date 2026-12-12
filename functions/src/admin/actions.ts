@@ -4,10 +4,9 @@
 // Security First: każda operacja weryfikuje flagę admina przed zapisem.
 // ============================================================================
 
-import * as functions from "firebase-functions";
-import * as admin from "firebase-admin";
-import { getAuth } from "firebase-admin/auth";
-import { db, adminInstance, archiveDatabase } from "../database/connection.js";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import type { Database } from "firebase-admin/database";
+import { adminAuth, archiveDatabase, db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { awardSeasonTrophies, persistSeasonClose, type SeasonClose } from "../league/ceremony.js";
 import {
   officialResult,
@@ -27,7 +26,7 @@ import { summerMatchKey } from "../summer_league/scoreRules.js";
 
 // Funkcja weryfikująca uprawnienia administratora
 const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await getAuth(adminInstance()).getUser(uid);
+  const userRecord = await adminAuth().getUser(uid);
   const email = (userRecord.email || "").toLowerCase();
 
   const snap = await db().ref("settings/adminEmails").once("value");
@@ -40,15 +39,15 @@ const verifyAdmin = async (uid: string): Promise<boolean> => {
 
 // ---- approveMatchResult --------------------------------------------------
 
-export const approveMatchResult = functions.https.onCall(async (request) => {
+export const approveMatchResult = onCall(async (request) => {
   // 1. Autoryzacja
   const uid = request.auth?.uid;
   if (!uid)
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
   const isAdmin = await verifyAdmin(uid);
   if (!isAdmin)
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Tylko administrator może zatwierdzać wyniki."
     );
@@ -65,7 +64,7 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
     p2Stats,
   } = request.data;
   if (!matchId || !sourcePath)
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
 
   const database = db();
 
@@ -75,7 +74,7 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
     const matchData = snap.val();
 
     if (!matchData || !matchData.pendingProtocol) {
-      throw new functions.https.HttpsError(
+      throw new HttpsError(
         "failed-precondition",
         "Ten mecz nie posiada roboczego protokołu."
       );
@@ -90,7 +89,7 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
       p2Stats: p2Stats,
       proofUrl1: matchData.pendingProtocol.screen1 || null,
       proofUrl2: matchData.pendingProtocol.screen2 || null,
-      timestamp: admin.database.ServerValue.TIMESTAMP,
+      timestamp: SERVER_TIMESTAMP,
       pendingProtocol: null,
     };
 
@@ -146,7 +145,7 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
 
     return { success: true, message: "Wynik zatwierdzony pomyślnie." };
   } catch (error: any) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       error.code || "internal",
       error.message
     );
@@ -155,15 +154,15 @@ export const approveMatchResult = functions.https.onCall(async (request) => {
 
 // ---- rejectMatchResult ---------------------------------------------------
 
-export const rejectMatchResult = functions.https.onCall(async (request) => {
+export const rejectMatchResult = onCall(async (request) => {
   // 1. Autoryzacja
   const uid = request.auth?.uid;
   if (!uid)
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
   const isAdmin = await verifyAdmin(uid);
   if (!isAdmin)
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Brak uprawnień admina."
     );
@@ -171,7 +170,7 @@ export const rejectMatchResult = functions.https.onCall(async (request) => {
   // 2. Walidacja wejścia
   const { matchId, sourcePath, pendingData } = request.data;
   if (!matchId || !sourcePath)
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
 
   const database = db();
 
@@ -180,21 +179,21 @@ export const rejectMatchResult = functions.https.onCall(async (request) => {
       status: "accepted",
       pendingProtocol: {
         ...pendingData,
-        timestamp: admin.database.ServerValue.TIMESTAMP,
+        timestamp: SERVER_TIMESTAMP,
         isRejected: true,
       },
       score1: null,
       score2: null,
       p1Stats: null,
       p2Stats: null,
-      updatedAt: admin.database.ServerValue.TIMESTAMP,
+      updatedAt: SERVER_TIMESTAMP,
     };
 
     // Odrzucenie zostawia mecz jako pending/accepted. Odznak nie cofamy i nie nadajemy.
     await database.ref(`${sourcePath}/${matchId}`).update(updatePayload);
     return { success: true, message: "Wynik odesłany do poprawy." };
   } catch (error: any) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       error.code || "internal",
       error.message
     );
@@ -208,7 +207,7 @@ function readDeclaredAverage(value: unknown): number | undefined {
     ? value
     : Number(String(value).trim().replace(",", "."));
   if (!Number.isFinite(numeric) || numeric <= 0 || numeric > 167) {
-    throw new functions.https.HttpsError("invalid-argument", "Nieprawidłowa średnia.");
+    throw new HttpsError("invalid-argument", "Nieprawidłowa średnia.");
   }
   return Math.round(numeric * 100) / 100;
 }
@@ -221,15 +220,15 @@ function staysInWaitingRoom(div: unknown): boolean {
 
 // ---- verifyPlayerFeature --------------------------------------------------
 
-export const verifyPlayerFeature = functions.https.onCall(async (request) => {
+export const verifyPlayerFeature = onCall(async (request) => {
   // 1. Autoryzacja
   const uid = request.auth?.uid;
   if (!uid)
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
   const isAdmin = await verifyAdmin(uid);
   if (!isAdmin)
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Brak uprawnień admina."
     );
@@ -237,12 +236,12 @@ export const verifyPlayerFeature = functions.https.onCall(async (request) => {
   // 2. Walidacja wejścia
   const { playerId, feature, action, declaredAvg } = request.data;
   if (!playerId || !feature)
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
 
   const needsAverage = (feature === "avg" && action === "approve") || feature === "all" || feature === "manual";
   const parsedAvg = needsAverage ? readDeclaredAverage(declaredAvg) : undefined;
   if (needsAverage && parsedAvg === undefined) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj średnią zgłoszoną przez gracza.");
+    throw new HttpsError("invalid-argument", "Podaj średnią zgłoszoną przez gracza.");
   }
 
   const database = db();
@@ -251,7 +250,7 @@ export const verifyPlayerFeature = functions.https.onCall(async (request) => {
     const playerRef = database.ref(`players/${playerId}`);
     const snap = await playerRef.once("value");
     if (!snap.exists())
-      throw new functions.https.HttpsError("not-found", "Gracz nie istnieje.");
+      throw new HttpsError("not-found", "Gracz nie istnieje.");
 
     const player = snap.val() as { div?: unknown };
     const updates: Record<string, unknown> = {};
@@ -277,7 +276,7 @@ export const verifyPlayerFeature = functions.https.onCall(async (request) => {
     } else if (feature === "all" || feature === "manual") {
       admit();
     } else {
-      throw new functions.https.HttpsError("invalid-argument", "Nieznana operacja weryfikacji.");
+      throw new HttpsError("invalid-argument", "Nieznana operacja weryfikacji.");
     }
 
     await playerRef.update(updates);
@@ -289,7 +288,7 @@ export const verifyPlayerFeature = functions.https.onCall(async (request) => {
         : "Operacja na weryfikacji zakończona sukcesem.",
     };
   } catch (error: any) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       error.code || "internal",
       error.message
     );
@@ -298,15 +297,15 @@ export const verifyPlayerFeature = functions.https.onCall(async (request) => {
 
 // ---- deletePlayerDefinitively ---------------------------------------------
 
-export const deletePlayerDefinitively = functions.https.onCall(async (request) => {
+export const deletePlayerDefinitively = onCall(async (request) => {
   // 1. Autoryzacja
   const uid = request.auth?.uid;
   if (!uid)
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
   const isAdmin = await verifyAdmin(uid);
   if (!isAdmin)
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Tylko administrator może usuwać graczy."
     );
@@ -314,7 +313,7 @@ export const deletePlayerDefinitively = functions.https.onCall(async (request) =
   // 2. Walidacja wejścia
   const { playerId } = request.data;
   if (!playerId)
-    throw new functions.https.HttpsError("invalid-argument", "Podaj ID gracza.");
+    throw new HttpsError("invalid-argument", "Podaj ID gracza.");
 
   const database = db();
 
@@ -324,7 +323,7 @@ export const deletePlayerDefinitively = functions.https.onCall(async (request) =
 
     return { success: true, message: "Gracz usunięty z bazy RTDB." };
   } catch (error: any) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       error.code || "internal",
       error.message
     );
@@ -333,20 +332,20 @@ export const deletePlayerDefinitively = functions.https.onCall(async (request) =
 
 // ---- assignPlayerToDivision -------------------------------------------------
 
-export const assignPlayerToDivision = functions.https.onCall(async (request) => {
+export const assignPlayerToDivision = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień admina.');
+  if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
+  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
 
   const { playerId, division } = request.data;
-  if (!playerId || !division) throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane.');
+  if (!playerId || !division) throw new HttpsError('invalid-argument', 'Brakujące dane.');
   const targetLabel = `DYWIZJA ${String(division).trim()}`;
   if (isDivisionZero(division) || isDivisionZero(targetLabel) || String(division).trim() === "0") {
-    throw new functions.https.HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
+    throw new HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
   }
   const currentSnap = await db().ref(`players/${playerId}/div`).once("value");
   if (isDivisionZero(currentSnap.val())) {
-    throw new functions.https.HttpsError("failed-precondition", "Zawodnika z Dywizji 0 przenosi promocja na wolny slot.");
+    throw new HttpsError("failed-precondition", "Zawodnika z Dywizji 0 przenosi promocja na wolny slot.");
   }
 
   await db().ref(`players/${playerId}`).update({ div: targetLabel });
@@ -412,15 +411,15 @@ function awardScheduledWalkovers(
   return { count, played };
 }
 
-export const kickPlayer = functions.https.onCall(async (request) => {
+export const kickPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
+  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { playerId, walkoverScore, isCup } = request.data;
   const walkoverLegs = typeof walkoverScore === "number" ? walkoverScore : Number(walkoverScore);
   if (!playerId || !Number.isInteger(walkoverLegs) || walkoverLegs <= 0) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "invalid-argument",
       "Podaj gracza i dodatni wynik walkowera w legach.",
     );
@@ -443,13 +442,13 @@ export const kickPlayer = functions.https.onCall(async (request) => {
       const playerSnap = await database.ref(`players/${playerId}`).once("value");
       const player = playerSnap.val() as { div?: unknown } | null;
       if (!player || typeof player !== "object") {
-        throw new functions.https.HttpsError("not-found", "Gracz nie istnieje.");
+        throw new HttpsError("not-found", "Gracz nie istnieje.");
       }
       const previousDiv = typeof player.div === "string" ? player.div : "";
       updates[`players/${playerId}/isDisqualified`] = true;
       updates[`players/${playerId}/rosterHold`] = {
         reason: "kicked",
-        at: admin.database.ServerValue.TIMESTAMP,
+        at: SERVER_TIMESTAMP,
         previousDiv,
       };
       const snap = await database.ref('schedule').once('value');
@@ -471,21 +470,21 @@ export const kickPlayer = functions.https.onCall(async (request) => {
     const parked = isCup ? "" : " Profil jest w rezerwie.";
     return { success: true, message: `Wyrzucono gracza. Rozdano ${walkoverCount} walkowerów.${parked}` };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     const message = error instanceof Error ? error.message : "Nie udało się wyrzucić gracza.";
-    throw new functions.https.HttpsError("internal", message);
+    throw new HttpsError("internal", message);
   }
 });
 
 // ---- replacePlayer ----------------------------------------------------------
 
-export const replacePlayer = functions.https.onCall(async (request) => {
+export const replacePlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
+  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { oldPlayerId, newPlayerId, isCup, oldPlayerDiv } = request.data;
-  if (!oldPlayerId || !newPlayerId) throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane.');
+  if (!oldPlayerId || !newPlayerId) throw new HttpsError('invalid-argument', 'Brakujące dane.');
 
   const database = db();
   const updates: any = {};
@@ -494,9 +493,9 @@ export const replacePlayer = functions.https.onCall(async (request) => {
   try {
     const newPlayerSnap = await database.ref(`players/${newPlayerId}`).once('value');
     const newPlayer = newPlayerSnap.val();
-    if (!newPlayer) throw new functions.https.HttpsError('not-found', 'Nowy gracz nie istnieje.');
+    if (!newPlayer) throw new HttpsError('not-found', 'Nowy gracz nie istnieje.');
     if (!isCup && isDivisionZero(newPlayer.div)) {
-      throw new functions.https.HttpsError("failed-precondition", "Zmiennika z Dywizji 0 wpuszcza osobna promocja.");
+      throw new HttpsError("failed-precondition", "Zmiennika z Dywizji 0 wpuszcza osobna promocja.");
     }
     const fullName = `${newPlayer.lastName} ${newPlayer.firstName}`;
 
@@ -508,7 +507,7 @@ export const replacePlayer = functions.https.onCall(async (request) => {
         lastName: newPlayer.lastName || "",
         nick: newPlayer.nick || "",
         div: newPlayer.div || "",
-        joinedAt: admin.database.ServerValue.TIMESTAMP
+        joinedAt: SERVER_TIMESTAMP
       };
 
       const schedSnap = await database.ref('cup/schedule').once('value');
@@ -537,19 +536,19 @@ export const replacePlayer = functions.https.onCall(async (request) => {
       const oldSnap = await database.ref(`players/${oldPlayerId}`).once("value");
       const oldPlayer = oldSnap.val() as { div?: unknown } | null;
       if (!oldPlayer || typeof oldPlayer !== "object") {
-        throw new functions.https.HttpsError("not-found", "Zastępowany gracz nie istnieje.");
+        throw new HttpsError("not-found", "Zastępowany gracz nie istnieje.");
       }
       const previousDiv = typeof oldPlayer.div === "string" && oldPlayer.div
         ? oldPlayer.div
         : (typeof oldPlayerDiv === "string" ? oldPlayerDiv : "");
       if (isDivisionZero(previousDiv) || isDivisionZero(oldPlayer.div)) {
-        throw new functions.https.HttpsError("failed-precondition", "Gracza z Dywizji 0 nie podmienia się w slocie ligowym.");
+        throw new HttpsError("failed-precondition", "Gracza z Dywizji 0 nie podmienia się w slocie ligowym.");
       }
       updates[`players/${oldPlayerId}/isDisqualified`] = true;
       updates[`players/${oldPlayerId}/div`] = null;
       updates[`players/${oldPlayerId}/rosterHold`] = {
         reason: "replaced",
-        at: admin.database.ServerValue.TIMESTAMP,
+        at: SERVER_TIMESTAMP,
         previousDiv,
         replacedById: newPlayerId,
         replacedByName: fullName,
@@ -577,9 +576,9 @@ export const replacePlayer = functions.https.onCall(async (request) => {
     const parked = isCup ? "" : " Stary profil jest w rezerwie.";
     return { success: true, message: `Podmieniono gracza. Zaktualizowano ${replacedCount} meczów.${parked}` };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     const message = error instanceof Error ? error.message : "Nie udało się podmienić gracza.";
-    throw new functions.https.HttpsError("internal", message);
+    throw new HttpsError("internal", message);
   }
 });
 
@@ -588,7 +587,7 @@ export const replacePlayer = functions.https.onCall(async (request) => {
 function readHeldPlayerId(value: unknown): string {
   const id = typeof value === "string" ? value.trim() : "";
   if (!id || id.length > 128 || /[.#$[\]/]/.test(id)) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj gracza.");
+    throw new HttpsError("invalid-argument", "Podaj gracza.");
   }
   return id;
 }
@@ -605,10 +604,10 @@ function playerIsHeld(player: Record<string, unknown>): boolean {
  * Przywraca wyrzucony albo podmieniony profil do poczekalni.
  * Weryfikacja, screeny i średnia zostają. Mecze i walkowery nie ruszają się.
  */
-export const restoreHeldPlayer = functions.https.onCall(async (request) => {
+export const restoreHeldPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid))) throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   const data = request.data as { playerId?: unknown } | null;
   const playerId = readHeldPlayerId(data?.playerId);
@@ -618,13 +617,13 @@ export const restoreHeldPlayer = functions.https.onCall(async (request) => {
     const snap = await database.ref(`players/${playerId}`).once("value");
     const player = snap.val() as Record<string, unknown> | null;
     if (!player || typeof player !== "object") {
-      throw new functions.https.HttpsError("not-found", "Gracz nie istnieje.");
+      throw new HttpsError("not-found", "Gracz nie istnieje.");
     }
     if (!playerIsHeld(player)) {
-      throw new functions.https.HttpsError("failed-precondition", "Ten gracz nie jest w rezerwie.");
+      throw new HttpsError("failed-precondition", "Ten gracz nie jest w rezerwie.");
     }
     if (holdIsErased(player)) {
-      throw new functions.https.HttpsError(
+      throw new HttpsError(
         "failed-precondition",
         "Ten profil został wymazany i nie wraca do poczekalni.",
       );
@@ -641,9 +640,9 @@ export const restoreHeldPlayer = functions.https.onCall(async (request) => {
       message: "Gracz wrócił do poczekalni. Weryfikacja została.",
     };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     console.error("[restoreHeldPlayer]", error);
-    throw new functions.https.HttpsError("internal", "Nie udało się przywrócić gracza.");
+    throw new HttpsError("internal", "Nie udało się przywrócić gracza.");
   }
 });
 
@@ -805,10 +804,10 @@ function scrubArchiveTree(
  * Węzeł zostaje (szary ślad i UID), ale imię i nazwisko znikają ze strony.
  * Terminarz, tabela, puchar, Liga Lato i archiwum dostają „Nieznany zawodnik”.
  */
-export const eraseHeldPlayer = functions.https.onCall(async (request) => {
+export const eraseHeldPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid))) throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   const data = request.data as { playerId?: unknown } | null;
   const playerId = readHeldPlayerId(data?.playerId);
@@ -818,13 +817,13 @@ export const eraseHeldPlayer = functions.https.onCall(async (request) => {
     const playerSnap = await database.ref(`players/${playerId}`).once("value");
     const player = playerSnap.val() as Record<string, unknown> | null;
     if (!player || typeof player !== "object") {
-      throw new functions.https.HttpsError("not-found", "Gracz nie istnieje.");
+      throw new HttpsError("not-found", "Gracz nie istnieje.");
     }
     if (!playerIsHeld(player)) {
-      throw new functions.https.HttpsError("failed-precondition", "Ten gracz nie jest w rezerwie.");
+      throw new HttpsError("failed-precondition", "Ten gracz nie jest w rezerwie.");
     }
     if (holdIsErased(player)) {
-      throw new functions.https.HttpsError("failed-precondition", "Ten profil jest już wymazany.");
+      throw new HttpsError("failed-precondition", "Ten profil jest już wymazany.");
     }
 
     const playerIds = identityIds(playerId, player);
@@ -843,7 +842,7 @@ export const eraseHeldPlayer = functions.https.onCall(async (request) => {
     rewritePersonNode(updates, `players/${playerId}`, player);
     updates[`players/${playerId}/isDisqualified`] = true;
     updates[`players/${playerId}/rosterHold/erased`] = true;
-    updates[`players/${playerId}/rosterHold/erasedAt`] = admin.database.ServerValue.TIMESTAMP;
+    updates[`players/${playerId}/rosterHold/erasedAt`] = SERVER_TIMESTAMP;
 
     rewriteSideNames(updates, "schedule", scheduleSnap.val(), playerIds);
     const cup = nodeMap(cupSnap.val());
@@ -887,23 +886,23 @@ export const eraseHeldPlayer = functions.https.onCall(async (request) => {
       message: "Dane wymazane. W terminarzu i tabeli jest Nieznany zawodnik. Przywrócenie jest zablokowane.",
     };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     console.error("[eraseHeldPlayer]", error);
-    throw new functions.https.HttpsError("internal", "Nie udało się wymazać danych gracza.");
+    throw new HttpsError("internal", "Nie udało się wymazać danych gracza.");
   }
 });
 
 // ---- handleExceptionRequest -------------------------------------------------
 
-export const handleExceptionRequest = functions.https.onCall(async (request) => {
+export const handleExceptionRequest = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid) throw new functions.https.HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień admina.');
+  if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
+  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
 
   const { matchId, isCup, action } = request.data;
   // action: 'approve' | 'reject'
 
-  if (!matchId || !action) throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane.');
+  if (!matchId || !action) throw new HttpsError('invalid-argument', 'Brakujące dane.');
 
   const database = db();
   const path = isCup ? `cup/schedule/${matchId}` : `schedule/${matchId}`;
@@ -911,9 +910,9 @@ export const handleExceptionRequest = functions.https.onCall(async (request) => 
   try {
     const snap = await database.ref(path).once('value');
     const match = snap.val();
-    if (!match) throw new functions.https.HttpsError('not-found', 'Mecz nie istnieje.');
+    if (!match) throw new HttpsError('not-found', 'Mecz nie istnieje.');
     if (match.status !== 'pending_exception') {
-      throw new functions.https.HttpsError('failed-precondition', 'Ten mecz nie oczekuje na decyzję sędziego.');
+      throw new HttpsError('failed-precondition', 'Ten mecz nie oczekuje na decyzję sędziego.');
     }
 
     const updates: any = {};
@@ -933,20 +932,20 @@ export const handleExceptionRequest = functions.https.onCall(async (request) => 
       message: action === 'approve' ? 'Wyjątek zaakceptowany.' : 'Wyjątek odrzucony.'
     };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     const message = error instanceof Error ? error.message : 'Nie udało się zapisać decyzji.';
-    throw new functions.https.HttpsError('internal', message);
+    throw new HttpsError('internal', message);
   }
 });
 
 // ---- saveLeagueLevel -------------------------------------------------------
 
-export const saveLeagueLevel = functions.https.onCall(async (request) => {
+export const saveLeagueLevel = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { level, groups, promo, playoffs, releg, playersLimit } = request.data;
-  if (!level || !groups) throw new functions.https.HttpsError('invalid-argument', 'Brakujące dane poziomu.');
+  if (!level || !groups) throw new HttpsError('invalid-argument', 'Brakujące dane poziomu.');
 
   await db().ref(`settings/leagueStructure/${level}`).set({ level, groups, promo, playoffs: playoffs || 0, releg, playersLimit });
   return { success: true, message: `Zapisano konfigurację Dywizji ${level}` };
@@ -954,12 +953,12 @@ export const saveLeagueLevel = functions.https.onCall(async (request) => {
 
 // ---- deleteLeagueLevel -----------------------------------------------------
 
-export const deleteLeagueLevel = functions.https.onCall(async (request) => {
+export const deleteLeagueLevel = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { level } = request.data;
-  if (!level) throw new functions.https.HttpsError('invalid-argument', 'Brak poziomu.');
+  if (!level) throw new HttpsError('invalid-argument', 'Brak poziomu.');
 
   await db().ref(`settings/leagueStructure/${level}`).remove();
   return { success: true, message: `Usunięto strukturę Dywizji ${level}` };
@@ -967,13 +966,13 @@ export const deleteLeagueLevel = functions.https.onCall(async (request) => {
 
 // ---- massAssignPlayers -----------------------------------------------------
 
-export const massAssignPlayers = functions.https.onCall(async (request) => {
+export const massAssignPlayers = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { playerIds, targetDiv } = request.data;
   if (!Array.isArray(playerIds) || playerIds.length === 0 || targetDiv === undefined) {
-    throw new functions.https.HttpsError('invalid-argument', 'Nieprawidłowe dane.');
+    throw new HttpsError('invalid-argument', 'Nieprawidłowe dane.');
   }
 
   const database = db();
@@ -982,14 +981,14 @@ export const massAssignPlayers = functions.https.onCall(async (request) => {
   // Jeśli targetDiv to puste pole (''), oznacza to powrót do poczekalni
   const divValue = targetDiv === 'POCZEKALNIA' ? '' : targetDiv;
   if (isDivisionZero(divValue) || isDivisionZero(targetDiv)) {
-    throw new functions.https.HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
+    throw new HttpsError("failed-precondition", "Do Dywizji 0 zawodnik zapisuje się sam z profilu.");
   }
   const rosterSnap = await database.ref("players").once("value");
   const roster = rosterSnap.val() || {};
   for (const id of playerIds) {
     const current = roster?.[id]?.div;
     if (isDivisionZero(current)) {
-      throw new functions.https.HttpsError("failed-precondition", "Graczy z Dywizji 0 nie przenosi masowe przypisanie.");
+      throw new HttpsError("failed-precondition", "Graczy z Dywizji 0 nie przenosi masowe przypisanie.");
     }
   }
 
@@ -1003,7 +1002,7 @@ export const massAssignPlayers = functions.https.onCall(async (request) => {
 
 // ---- Helper: automatyczny awans w drabince pucharowej --------------------
 
-async function processKnockoutAdvancement(db: admin.database.Database, matchId: string, match: any) {
+async function processKnockoutAdvancement(db: Database, matchId: string, match: any) {
   if (!match || !match.isKnockout || typeof match.score1 !== 'number') return;
 
   const isP1Winner = match.score1 > match.score2;
@@ -1083,7 +1082,7 @@ const validateDartsStats = (
 // ---- Helper: przeliczanie globalnych statystyk gracza (Liga) ---------------
 
 async function recalculatePlayerGlobalStats(
-  db: admin.database.Database,
+  db: Database,
   playerId: string,
 ): Promise<void> {
   if (!playerId) return;
@@ -1119,10 +1118,10 @@ async function recalculatePlayerGlobalStats(
 
 // ---- adminSaveMatchResult -------------------------------------------------
 
-export const adminSaveMatchResult = functions.https.onCall(async (request) => {
+export const adminSaveMatchResult = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Brak uprawnień.",
     );
@@ -1130,11 +1129,11 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
   const { matchId, isCupMatch, isDivisionZero: divisionZeroFlag, s1, s2, l1, l2, p1Stats, p2Stats } =
     request.data;
   if (!matchId || s1 === undefined || s2 === undefined)
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
 
   const divisionZero = divisionZeroFlag === true;
   if (divisionZero && isCupMatch === true) {
-    throw new functions.https.HttpsError("invalid-argument", "Mecz Dywizji 0 nie jest meczem pucharu.");
+    throw new HttpsError("invalid-argument", "Mecz Dywizji 0 nie jest meczem pucharu.");
   }
 
   const database = db();
@@ -1144,9 +1143,9 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
     const snap = await database.ref(`${basePath}/${matchId}`).once("value");
     const match = snap.val();
     if (!match)
-      throw new functions.https.HttpsError("not-found", "Mecz nie istnieje.");
+      throw new HttpsError("not-found", "Mecz nie istnieje.");
     if (divisionZero && match.div != null && match.div !== "" && !isDivisionZero(match.div)) {
-      throw new functions.https.HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
+      throw new HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
     }
 
     // Walidacja statystyk darta
@@ -1156,7 +1155,7 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
       isCupMatch,
       "Gracz 1",
     );
-    if (err1) throw new functions.https.HttpsError("invalid-argument", err1);
+    if (err1) throw new HttpsError("invalid-argument", err1);
 
     const err2 = validateDartsStats(
       p2Stats,
@@ -1164,14 +1163,14 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
       isCupMatch,
       "Gracz 2",
     );
-    if (err2) throw new functions.https.HttpsError("invalid-argument", err2);
+    if (err2) throw new HttpsError("invalid-argument", err2);
 
     const updatePayload: any = {
       score1: s1,
       score2: s2,
       isPlayed: true,
       status: "played",
-      timestamp: admin.database.ServerValue.TIMESTAMP,
+      timestamp: SERVER_TIMESTAMP,
       p1Stats: p1Stats || {},
       p2Stats: p2Stats || {},
     };
@@ -1225,7 +1224,7 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
 
     return { success: true, message: "Protokół zapisany!" };
   } catch (error: any) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       error.code || "internal",
       error.message,
     );
@@ -1234,13 +1233,13 @@ export const adminSaveMatchResult = functions.https.onCall(async (request) => {
 
 // ---- addSinglePlayer -------------------------------------------------------
 
-export const addSinglePlayer = functions.https.onCall(async (request) => {
+export const addSinglePlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
   const { firstName, lastName, nick, div } = request.data;
   if (!firstName || !lastName)
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
 
   await db().ref("players").push({
     firstName,
@@ -1257,13 +1256,13 @@ export const addSinglePlayer = functions.https.onCall(async (request) => {
 
 // ---- deletePlayerAdmin -----------------------------------------------------
 
-export const deletePlayerAdmin = functions.https.onCall(async (request) => {
+export const deletePlayerAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
   const { playerId } = request.data;
   if (!playerId)
-    throw new functions.https.HttpsError("invalid-argument", "Brak ID gracza.");
+    throw new HttpsError("invalid-argument", "Brak ID gracza.");
 
   await db().ref(`players/${playerId}`).remove();
   return { success: true, message: "Zawodnik usunięty." };
@@ -1276,13 +1275,13 @@ export const deletePlayerAdmin = functions.https.onCall(async (request) => {
 
 // ---- saveNewsAdmin -----------------------------------------------------------
 
-export const saveNewsAdmin = functions.https.onCall(async (request) => {
+export const saveNewsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnien.');
+    throw new HttpsError('permission-denied', 'Brak uprawnien.');
   const { id, title, content, imageUrl } = request.data;
   if (!title || !content)
-    throw new functions.https.HttpsError('invalid-argument', 'Tytul i tresc sa wymagane.');
+    throw new HttpsError('invalid-argument', 'Tytul i tresc sa wymagane.');
   
   const database = db();
   const now = new Date();
@@ -1297,22 +1296,22 @@ export const saveNewsAdmin = functions.https.onCall(async (request) => {
   return { success: true, message: 'Wiadomosc zapisana.' };
 });
 
-export const deleteNewsAdmin = functions.https.onCall(async (request) => {
+export const deleteNewsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnien.');
+    throw new HttpsError('permission-denied', 'Brak uprawnien.');
   if (!request.data.id)
-    throw new functions.https.HttpsError('invalid-argument', 'Brak ID.');
+    throw new HttpsError('invalid-argument', 'Brak ID.');
   await db().ref(`news/${request.data.id}`).remove();
   return { success: true, message: 'Wiadomosc usunieta.' };
 });
 
 // ---- updateGlobalSettings ---------------------------------------------------
 
-export const updateGlobalSettings = functions.https.onCall(async (request) => {
+export const updateGlobalSettings = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnien.');
+    throw new HttpsError('permission-denied', 'Brak uprawnien.');
   
   const { startDate, enrollmentEndDate, currentSeason } = request.data;
   const updates: any = {};
@@ -1352,33 +1351,33 @@ function forceDatePath(scope: "league" | "cup" | "summer" | "division0"): string
   return "schedule";
 }
 
-export const forceMatchDateAdmin = functions.https.onCall(async (request) => {
+export const forceMatchDateAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnien.");
+    throw new HttpsError("permission-denied", "Brak uprawnien.");
 
   const data = forceDateRecord(request.data);
   const matchId = forceDateMatchId(data?.matchId);
   const date = typeof data?.date === "string" ? data.date.trim() : "";
   const time = typeof data?.time === "string" ? data.time.trim().slice(0, 5) : "";
   if (!data || !matchId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
-    throw new functions.https.HttpsError("invalid-argument", "Brakujace dane.");
+    throw new HttpsError("invalid-argument", "Brakujace dane.");
   }
 
   const scope = forceDateScope(data);
   const ts = new Date(`${date}T${time}`).getTime();
   if (!Number.isFinite(ts)) {
-    throw new functions.https.HttpsError("invalid-argument", "Brakujace dane.");
+    throw new HttpsError("invalid-argument", "Brakujace dane.");
   }
 
   const matchRef = db().ref(`${forceDatePath(scope)}/${matchId}`);
   const snap = await matchRef.once("value");
   if (!snap.exists()) {
-    throw new functions.https.HttpsError("not-found", "Mecz nie istnieje.");
+    throw new HttpsError("not-found", "Mecz nie istnieje.");
   }
   const stored = snap.val() as { div?: unknown };
   if (scope === "division0" && stored?.div != null && stored.div !== "" && !isDivisionZero(stored.div)) {
-    throw new functions.https.HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
+    throw new HttpsError("failed-precondition", "To nie jest mecz Dywizji 0.");
   }
 
   await matchRef.update({
@@ -1404,12 +1403,12 @@ function toRtdb<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-export const archiveCurrentSeason = functions.https.onCall(async (request) => {
+export const archiveCurrentSeason = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
 
-  let archiveDb: admin.database.Database;
+  let archiveDb: Database;
   try {
     archiveDb = archiveDatabase();
   } catch (err) {
@@ -1417,7 +1416,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       "[archiveCurrentSeason] Osobna baza archiwum jest niedostępna. Baza operacyjna nietknięta.",
       err
     );
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "failed-precondition",
       err instanceof Error ? err.message : "Brak konfiguracji ARCHIVE_DB_URL."
     );
@@ -1495,7 +1494,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
     seasonClose = awardSeasonTrophies(playersData, scheduleData, penaltiesData, currentSeason);
     payload = {
       season: currentSeason,
-      timestamp: admin.database.ServerValue.TIMESTAMP,
+      timestamp: SERVER_TIMESTAMP,
       players: toRtdb(activePlayersArchive),
       schedule: toRtdb(scheduleData),
       cup: toRtdb(cupData),
@@ -1515,7 +1514,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       "[archiveCurrentSeason] Odczyt sezonu nie powiódł się. Baza operacyjna nietknięta.",
       err
     );
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "internal",
       "Nie udało się odczytać tabel, meczów i statystyk. Nic nie zostało zmienione."
     );
@@ -1528,7 +1527,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       "[archiveCurrentSeason] Zapis do bazy archiwum nie powiódł się. Baza operacyjna nietknięta.",
       err
     );
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "internal",
       "Nie udało się zapisać archiwum na osobnej instancji. Baza operacyjna pozostała bez zmian."
     );
@@ -1542,7 +1541,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       `[archiveCurrentSeason] Sezon ${currentSeason} jest w archiwum, ale gablota nie została zapisana. Baza operacyjna nietknięta.`,
       err
     );
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "internal",
       `Sezon ${currentSeason} jest w archiwum, ale puchary i Sezonowiec nie weszły. Baza operacyjna bez zmian. Ponów operację.`
     );
@@ -1555,7 +1554,7 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
       `[archiveCurrentSeason] Sezon ${currentSeason} jest w archiwum, ale reset bazy operacyjnej nie powiódł się.`,
       err
     );
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "internal",
       `Sezon ${currentSeason} jest w archiwum, ale reset bazy operacyjnej nie doszedł do skutku. Ponów operację.`
     );
@@ -1578,14 +1577,14 @@ export const archiveCurrentSeason = functions.https.onCall(async (request) => {
 
 // ---- setDoubleWalkoverAdmin (Obustronny Walkower 0:0) -----------------------
 
-export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => {
+export const setDoubleWalkoverAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+    throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { matchId, isDivisionZero: divisionZeroFlag } = request.data ?? {};
   if (!matchId)
-    throw new functions.https.HttpsError('invalid-argument', 'Brak ID meczu.');
+    throw new HttpsError('invalid-argument', 'Brak ID meczu.');
 
   const divisionZero = divisionZeroFlag === true;
   const isCup = !divisionZero && typeof matchId === 'string' && matchId.startsWith('CUP-');
@@ -1595,9 +1594,9 @@ export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => 
   const matchSnap = await db().ref(basePath).once('value');
   const before = matchSnap.val();
   if (divisionZero) {
-    if (!before) throw new functions.https.HttpsError('not-found', 'Mecz nie istnieje.');
+    if (!before) throw new HttpsError('not-found', 'Mecz nie istnieje.');
     if (before.div != null && before.div !== '' && !isDivisionZero(before.div)) {
-      throw new functions.https.HttpsError('failed-precondition', 'To nie jest mecz Dywizji 0.');
+      throw new HttpsError('failed-precondition', 'To nie jest mecz Dywizji 0.');
     }
   }
 
@@ -1643,24 +1642,24 @@ export const setDoubleWalkoverAdmin = functions.https.onCall(async (request) => 
 
 // ---- adminAwardCupWalkover (walkover jednego gracza w pucharze) ------------
 
-export const adminAwardCupWalkover = functions.https.onCall(async (request) => {
+export const adminAwardCupWalkover = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+    throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { matchId, walkoverPlayerId, walkoverScore } = request.data ?? {};
   if (typeof matchId !== 'string' || !matchId || typeof walkoverPlayerId !== 'string' || !walkoverPlayerId)
-    throw new functions.https.HttpsError('invalid-argument', 'Brak meczu albo gracza.');
+    throw new HttpsError('invalid-argument', 'Brak meczu albo gracza.');
   const sets = chosenWalkoverMargin(walkoverScore, CUP_WALKOVER_SETS);
   if (sets === null)
-    throw new functions.https.HttpsError('invalid-argument', 'Wybierz wynik setów: 2:0, 3:0 albo 4:0.');
+    throw new HttpsError('invalid-argument', 'Wybierz wynik setów: 2:0, 3:0 albo 4:0.');
 
   const matchRef = db().ref(`cup/schedule/${matchId}`);
   const match = (await matchRef.once('value')).val();
   if (!match)
-    throw new functions.https.HttpsError('not-found', 'Mecz pucharu nie istnieje.');
+    throw new HttpsError('not-found', 'Mecz pucharu nie istnieje.');
   if (match.p1Id !== walkoverPlayerId && match.p2Id !== walkoverPlayerId)
-    throw new functions.https.HttpsError('invalid-argument', 'Wskaż gracza z tego meczu.');
+    throw new HttpsError('invalid-argument', 'Wskaż gracza z tego meczu.');
 
   const scores = scoresForWinner(match.p1Id, walkoverPlayerId, sets);
 
@@ -1672,7 +1671,7 @@ export const adminAwardCupWalkover = functions.https.onCall(async (request) => {
     isPlayed: true,
     verified: true,
     verifiedAt: Date.now(),
-    timestamp: admin.database.ServerValue.TIMESTAMP,
+    timestamp: SERVER_TIMESTAMP,
     score1: scores.score1,
     score2: scores.score2,
     legs1: 0,
@@ -1692,13 +1691,13 @@ export const adminAwardCupWalkover = functions.https.onCall(async (request) => {
 
 // ---- manageAdminEmails (Zarządzanie Uprawnieniami) ---------------------------
 
-export const manageAdminEmails = functions.https.onCall(async (request) => {
+export const manageAdminEmails = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+    throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { email, action } = request.data;
   if (!email || !['add', 'remove'].includes(action))
-    throw new functions.https.HttpsError('invalid-argument', 'Błędne dane.');
+    throw new HttpsError('invalid-argument', 'Błędne dane.');
 
   const database = db();
   const snap = await database.ref('settings/adminEmails').once('value');
@@ -1713,14 +1712,14 @@ export const manageAdminEmails = functions.https.onCall(async (request) => {
 
 // ---- linkAdminProfile (Linkowanie Konta) -------------------------------------
 
-export const linkAdminProfile = functions.https.onCall(async (request) => {
+export const linkAdminProfile = onCall(async (request) => {
   const uid = request.auth?.uid;
   const email = request.auth?.token.email;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+    throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { playerId } = request.data;
   if (!playerId)
-    throw new functions.https.HttpsError('invalid-argument', 'Brak ID Gracza.');
+    throw new HttpsError('invalid-argument', 'Brak ID Gracza.');
 
   await db().ref(`players/${playerId}`).update({
     uid, email, isVerified: true, verifyAvg: 'verified', verifyCam: 'verified'
@@ -1730,21 +1729,21 @@ export const linkAdminProfile = functions.https.onCall(async (request) => {
 
 // ---- generatePlayoffsAdmin (Generator Baraży) --------------------------------
 
-export const generatePlayoffsAdmin = functions.https.onCall(async (request) => {
+export const generatePlayoffsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError('permission-denied', 'Brak uprawnień.');
+    throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { target, matches } = request.data;
   const targetText = typeof target === "string" ? target.trim() : "";
   if (!targetText || !Array.isArray(matches) || matches.length === 0) {
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące dane.");
+    throw new HttpsError("invalid-argument", "Brakujące dane.");
   }
 
   const database = db();
   const updates: Record<string, unknown> = {};
   for (const raw of matches) {
     if (!raw || typeof raw !== "object") {
-      throw new functions.https.HttpsError("invalid-argument", "Nieprawidłowa para barażowa.");
+      throw new HttpsError("invalid-argument", "Nieprawidłowa para barażowa.");
     }
     const row = raw as {
       round?: unknown;
@@ -1755,16 +1754,16 @@ export const generatePlayoffsAdmin = functions.https.onCall(async (request) => {
     };
     const stage = playoffStage(row.round);
     if (!stage) {
-      throw new functions.https.HttpsError("invalid-argument", "Runda barażu musi być półfinałem albo finałem.");
+      throw new HttpsError("invalid-argument", "Runda barażu musi być półfinałem albo finałem.");
     }
     const p1Id = typeof row.p1Id === "string" ? row.p1Id.trim() : "";
     const p2Id = typeof row.p2Id === "string" ? row.p2Id.trim() : "";
     if (!p1Id || !p2Id || p1Id === p2Id) {
-      throw new functions.https.HttpsError("invalid-argument", "Wybierz dwóch różnych graczy.");
+      throw new HttpsError("invalid-argument", "Wybierz dwóch różnych graczy.");
     }
     const key = database.ref("schedule").push().key;
     if (!key) {
-      throw new functions.https.HttpsError("internal", "Nie udało się utworzyć meczu barażowego.");
+      throw new HttpsError("internal", "Nie udało się utworzyć meczu barażowego.");
     }
     const p1Name = typeof row.p1Name === "string" && row.p1Name.trim() ? row.p1Name.trim() : p1Id;
     const p2Name = typeof row.p2Name === "string" && row.p2Name.trim() ? row.p2Name.trim() : p2Id;
@@ -1777,7 +1776,7 @@ export const generatePlayoffsAdmin = functions.https.onCall(async (request) => {
       p2Name,
       isPlayoff: true,
       status: "upcoming",
-      timestamp: admin.database.ServerValue.TIMESTAMP,
+      timestamp: SERVER_TIMESTAMP,
     };
   }
 
@@ -1803,7 +1802,7 @@ interface SummerLeagueSettingsUpdate {
  */
 function readSummerLeagueSettings(data: unknown): SummerLeagueSettingsUpdate {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new functions.https.HttpsError("invalid-argument", "Brak ustawień Ligi Lato.");
+    throw new HttpsError("invalid-argument", "Brak ustawień Ligi Lato.");
   }
 
   const record = data as Record<string, unknown>;
@@ -1816,25 +1815,25 @@ function readSummerLeagueSettings(data: unknown): SummerLeagueSettingsUpdate {
 
   if ("isActive" in source) {
     if (typeof source.isActive !== "boolean") {
-      throw new functions.https.HttpsError("invalid-argument", "isActive musi być wartością logiczną.");
+      throw new HttpsError("invalid-argument", "isActive musi być wartością logiczną.");
     }
     update.isActive = source.isActive;
   }
 
   if ("registrationOpen" in source) {
     if (typeof source.registrationOpen !== "boolean") {
-      throw new functions.https.HttpsError("invalid-argument", "registrationOpen musi być wartością logiczną.");
+      throw new HttpsError("invalid-argument", "registrationOpen musi być wartością logiczną.");
     }
     update.registrationOpen = source.registrationOpen;
   }
 
   if ("seasonName" in source && source.seasonName !== undefined) {
     if (typeof source.seasonName !== "string") {
-      throw new functions.https.HttpsError("invalid-argument", "seasonName musi być tekstem.");
+      throw new HttpsError("invalid-argument", "seasonName musi być tekstem.");
     }
     const seasonName = source.seasonName.trim();
     if (!seasonName || seasonName.length > SUMMER_SEASON_NAME_LIMIT) {
-      throw new functions.https.HttpsError(
+      throw new HttpsError(
         "invalid-argument",
         `Nazwa sezonu: od 1 do ${SUMMER_SEASON_NAME_LIMIT} znaków.`
       );
@@ -1845,7 +1844,7 @@ function readSummerLeagueSettings(data: unknown): SummerLeagueSettingsUpdate {
   if ("playersLimit" in source && source.playersLimit !== undefined && source.playersLimit !== null) {
     const limit = source.playersLimit;
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > SUMMER_PLAYERS_LIMIT_MAX) {
-      throw new functions.https.HttpsError(
+      throw new HttpsError(
         "invalid-argument",
         `Limit graczy: liczba całkowita od 1 do ${SUMMER_PLAYERS_LIMIT_MAX}.`
       );
@@ -1859,21 +1858,21 @@ function readSummerLeagueSettings(data: unknown): SummerLeagueSettingsUpdate {
     update.seasonName === undefined &&
     update.playersLimit === undefined
   ) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj przynajmniej jedno ustawienie Ligi Lato.");
+    throw new HttpsError("invalid-argument", "Podaj przynajmniej jedno ustawienie Ligi Lato.");
   }
 
   return update;
 }
 
-export const manageSummerLeagueSettings = functions.https.onCall(async (request) => {
+export const manageSummerLeagueSettings = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
 
   const isAdmin = await verifyAdmin(uid);
   if (!isAdmin) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "permission-denied",
       "Tylko administrator może zmieniać ustawienia Ligi Lato."
     );
@@ -1885,9 +1884,9 @@ export const manageSummerLeagueSettings = functions.https.onCall(async (request)
     await db().ref("summer_league/settings").update(update);
     return { success: true, message: "Ustawienia Ligi Lato zapisane." };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     console.error("[manageSummerLeagueSettings]", error);
-    throw new functions.https.HttpsError("internal", "Nie udało się zapisać ustawień Ligi Lato.");
+    throw new HttpsError("internal", "Nie udało się zapisać ustawień Ligi Lato.");
   }
 });
 
@@ -1913,11 +1912,11 @@ interface SummerScheduleMatch {
 
 function readGroupCount(data: unknown): number {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj liczbę grup.");
+    throw new HttpsError("invalid-argument", "Podaj liczbę grup.");
   }
   const value = (data as { numberOfGroups?: unknown }).numberOfGroups;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > SUMMER_GROUP_MAX) {
-    throw new functions.https.HttpsError(
+    throw new HttpsError(
       "invalid-argument",
       `Liczba grup: liczba całkowita od 1 do ${SUMMER_GROUP_MAX}.`,
     );
@@ -2016,7 +2015,7 @@ function buildSummerSchedule(
         const id = `SL-${group}-R${roundIndex + 1}-M${matchIndex + 1}`;
         const pairKey = [p1.id, p2.id].sort().join("|");
         if (!summerMatchKey(id) || p1.id === p2.id || seenPairs.has(pairKey)) {
-          throw new functions.https.HttpsError("internal", "Nie udało się nadać identyfikatora meczu Ligi Lato.");
+          throw new HttpsError("internal", "Nie udało się nadać identyfikatora meczu Ligi Lato.");
         }
         seenPairs.add(pairKey);
         schedule[id] = {
@@ -2032,7 +2031,7 @@ function buildSummerSchedule(
       });
     });
     if (written !== expectedPairCount(members.length)) {
-      throw new functions.https.HttpsError("internal", `Terminarz grupy ${group} nie jest pełnym „każdy z każdym”.`);
+      throw new HttpsError("internal", `Terminarz grupy ${group} nie jest pełnym „każdy z każdym”.`);
     }
   }
 
@@ -2073,13 +2072,13 @@ function polishCount(count: number, one: string, few: string, many: string): str
  * Jedno `update()` na korzeniu: pole `group` uczestników, nowy `schedule` i tabela.
  * Zapis całego `schedule` w tym update zastępuje poprzedni terminarz.
  */
-export const generateSummerSchedule = functions.https.onCall(async (request) => {
+export const generateSummerSchedule = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
   if (!(await verifyAdmin(uid))) {
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień admina.");
+    throw new HttpsError("permission-denied", "Brak uprawnień admina.");
   }
 
   const numberOfGroups = readGroupCount(request.data);
@@ -2089,10 +2088,10 @@ export const generateSummerSchedule = functions.https.onCall(async (request) => 
     const participantsSnap = await database.ref("summer_league/participants").once("value");
     const players = readSummerDraw(participantsSnap.val());
     if (players.length === 0) {
-      throw new functions.https.HttpsError("failed-precondition", "Brak uczestników Ligi Lato.");
+      throw new HttpsError("failed-precondition", "Brak uczestników Ligi Lato.");
     }
     if (numberOfGroups > players.length) {
-      throw new functions.https.HttpsError(
+      throw new HttpsError(
         "invalid-argument",
         `Liczba grup (${numberOfGroups}) jest większa niż liczba uczestników (${players.length}).`,
       );
@@ -2132,9 +2131,9 @@ export const generateSummerSchedule = functions.https.onCall(async (request) => 
       groups: groupIds,
     };
   } catch (error: unknown) {
-    if (error instanceof functions.https.HttpsError) throw error;
+    if (error instanceof HttpsError) throw error;
     console.error("[generateSummerSchedule]", error);
-    throw new functions.https.HttpsError("internal", "Nie udało się wygenerować grup Ligi Lato.");
+    throw new HttpsError("internal", "Nie udało się wygenerować grup Ligi Lato.");
   }
 });
 
@@ -2144,10 +2143,10 @@ const SUMMER_UID = /^[A-Za-z0-9_-]{1,128}$/;
 
 async function requireSummerAdmin(authUid: string | undefined): Promise<void> {
   if (!authUid) {
-    throw new functions.https.HttpsError("unauthenticated", "Brak autoryzacji.");
+    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
   if (!(await verifyAdmin(authUid))) {
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień admina.");
+    throw new HttpsError("permission-denied", "Brak uprawnień admina.");
   }
 }
 
@@ -2163,7 +2162,7 @@ function summerText(value: unknown): string {
 function requireSummerUid(value: unknown, label: string): string {
   const uid = summerText(value);
   if (!SUMMER_UID.test(uid)) {
-    throw new functions.https.HttpsError("invalid-argument", `${label} ma zły format.`);
+    throw new HttpsError("invalid-argument", `${label} ma zły format.`);
   }
   return uid;
 }
@@ -2219,7 +2218,7 @@ async function profileByAuthUid(uid: string): Promise<Record<string, unknown> | 
 function readRemoveSummerPayload(data: unknown): string {
   const record = summerRow(data);
   if (!record) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj gracza Ligi Lato.");
+    throw new HttpsError("invalid-argument", "Podaj gracza Ligi Lato.");
   }
   return requireSummerUid(record.uid, "Identyfikator gracza");
 }
@@ -2227,16 +2226,16 @@ function readRemoveSummerPayload(data: unknown): string {
 function readReplaceSummerPayload(data: unknown): { oldUid: string; newUid: string; newName: string } {
   const record = summerRow(data);
   if (!record) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj graczy do podmiany.");
+    throw new HttpsError("invalid-argument", "Podaj graczy do podmiany.");
   }
   const oldUid = requireSummerUid(record.oldUid, "Stary gracz");
   const newUid = requireSummerUid(record.newUid, "Nowy gracz");
   if (oldUid === newUid) {
-    throw new functions.https.HttpsError("invalid-argument", "Wskaż innego gracza.");
+    throw new HttpsError("invalid-argument", "Wskaż innego gracza.");
   }
   const newName = clipSummerName(record.newName);
   if (!newName) {
-    throw new functions.https.HttpsError("invalid-argument", "Podaj nazwę nowego gracza.");
+    throw new HttpsError("invalid-argument", "Podaj nazwę nowego gracza.");
   }
   return { oldUid, newUid, newName };
 }
@@ -2245,17 +2244,17 @@ function readReplaceSummerPayload(data: unknown): { oldUid: string; newUid: stri
 async function resolveReplacementName(newUid: string): Promise<string> {
   const profile = await profileByAuthUid(newUid);
   if (!profile) {
-    throw new functions.https.HttpsError("not-found", "Nie znaleziono profilu przypisanego do tego konta.");
+    throw new HttpsError("not-found", "Nie znaleziono profilu przypisanego do tego konta.");
   }
   if (!summerFlag(profile.isVerified)) {
-    throw new functions.https.HttpsError("failed-precondition", "Nowy gracz nie jest zweryfikowany.");
+    throw new HttpsError("failed-precondition", "Nowy gracz nie jest zweryfikowany.");
   }
   if (summerFlag(profile.isDisqualified)) {
-    throw new functions.https.HttpsError("failed-precondition", "Nowy gracz jest zdyskwalifikowany.");
+    throw new HttpsError("failed-precondition", "Nowy gracz jest zdyskwalifikowany.");
   }
   const name = profileLabel(profile);
   if (!name) {
-    throw new functions.https.HttpsError("failed-precondition", "Profil gracza nie ma imienia i nazwiska.");
+    throw new HttpsError("failed-precondition", "Profil gracza nie ma imienia i nazwiska.");
   }
   return name;
 }
@@ -2271,22 +2270,22 @@ function replacementNode(
   if (typeof oldRow.registeredAt === "number" && Number.isFinite(oldRow.registeredAt)) {
     next.registeredAt = oldRow.registeredAt;
   } else {
-    next.registeredAt = admin.database.ServerValue.TIMESTAMP;
+    next.registeredAt = SERVER_TIMESTAMP;
   }
   return next;
 }
 
 function rethrowSummerAdmin(error: unknown, logLabel: string, fallback: string): never {
-  if (error instanceof functions.https.HttpsError) throw error;
+  if (error instanceof HttpsError) throw error;
   console.error(logLabel, error);
-  throw new functions.https.HttpsError("internal", fallback);
+  throw new HttpsError("internal", fallback);
 }
 
 /**
  * Usuwa uczestnika Ligi Lato i jego mecze z terminarza.
  * Tabela liczy się z tego, co zostaje, w tym samym `update()`.
  */
-export const removeSummerLeaguePlayer = functions.https.onCall(async (request) => {
+export const removeSummerLeaguePlayer = onCall(async (request) => {
   await requireSummerAdmin(request.auth?.uid);
   const playerUid = readRemoveSummerPayload(request.data);
   const database = db();
@@ -2299,7 +2298,7 @@ export const removeSummerLeaguePlayer = functions.https.onCall(async (request) =
 
     const participants = copySummerRows(participantsSnap.val());
     if (!participants[playerUid]) {
-      throw new functions.https.HttpsError("not-found", "Tego gracza nie ma w Lidze Lato.");
+      throw new HttpsError("not-found", "Tego gracza nie ma w Lidze Lato.");
     }
     delete participants[playerUid];
 
@@ -2337,7 +2336,7 @@ export const removeSummerLeaguePlayer = functions.https.onCall(async (request) =
  * Podmienia uczestnika Ligi Lato: nowy węzeł dostaje grupę poprzednika,
  * a terminarz wymienia `p1Id`/`p2Id` i imiona. Jeden `update()` razem z tabelą.
  */
-export const replaceSummerLeaguePlayer = functions.https.onCall(async (request) => {
+export const replaceSummerLeaguePlayer = onCall(async (request) => {
   await requireSummerAdmin(request.auth?.uid);
   const { oldUid, newUid } = readReplaceSummerPayload(request.data);
   const database = db();
@@ -2352,10 +2351,10 @@ export const replaceSummerLeaguePlayer = functions.https.onCall(async (request) 
     const participants = copySummerRows(participantsSnap.val());
     const oldRow = participants[oldUid];
     if (!oldRow) {
-      throw new functions.https.HttpsError("not-found", "Zastępowanego gracza nie ma w Lidze Lato.");
+      throw new HttpsError("not-found", "Zastępowanego gracza nie ma w Lidze Lato.");
     }
     if (participants[newUid]) {
-      throw new functions.https.HttpsError("failed-precondition", "Nowy gracz jest już zapisany do Ligi Lato.");
+      throw new HttpsError("failed-precondition", "Nowy gracz jest już zapisany do Ligi Lato.");
     }
 
     const stored = replacementNode(oldRow, newUid, name);

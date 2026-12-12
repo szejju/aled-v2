@@ -6,16 +6,16 @@
 // Security First: wywołanie z konsoli i tak wymaga admina.
 // ============================================================================
 
-import * as functions from "firebase-functions";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
 import { backfillAllPlayerAchievements } from "../league/playerAchievements.js";
 import { verifyAdmin } from "./auth.js";
 
 const backfillOptions = { timeoutSeconds: 300, memory: "512MiB" as const };
 
-async function runBackfill(request: functions.https.CallableRequest<unknown>) {
+async function runBackfill(request: CallableRequest<unknown>) {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid))) {
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
   }
 
   try {
@@ -35,7 +35,7 @@ async function runBackfill(request: functions.https.CallableRequest<unknown>) {
   } catch (error) {
     console.error("[backfillPlayerAchievements]", error);
     const message = error instanceof Error ? error.message : "Przeliczenie historii nie powiodło się.";
-    throw new functions.https.HttpsError("internal", message);
+    throw new HttpsError("internal", message);
   }
 }
 
@@ -44,7 +44,7 @@ async function runBackfill(request: functions.https.CallableRequest<unknown>) {
  * `backfillPlayerAchievements({})` albo `runArcheologAdmin({})`.
  * Najpierw kopia `/achievements_legacy`, potem czysty zapis nowej półki.
  */
-export const backfillPlayerAchievements = functions.https.onCall(backfillOptions, runBackfill);
+export const backfillPlayerAchievements = onCall(backfillOptions, runBackfill);
 
 /** Ta sama migracja pod starą nazwą, żeby dało się ją odpalić z już znanej konsoli. */
-export const runArcheologAdmin = functions.https.onCall(backfillOptions, runBackfill);
+export const runArcheologAdmin = onCall(backfillOptions, runBackfill);

@@ -4,7 +4,7 @@
  * Jeden mecz, który sam decyduje o awansie, zostaje w panelu admina.
  */
 
-import * as admin from "firebase-admin"
+import type { Database } from "firebase-admin/database"
 
 export const PLAYOFF_SEMIFINAL = "półfinał"
 export const PLAYOFF_FINAL = "finał"
@@ -155,7 +155,7 @@ export function playoffFinalDraft(schedule: unknown, div: string): FinalDraft | 
 
 /** Czyta terminarz po zapisie wyniku. Błąd finału nie cofa już zatwierdzonego meczu. */
 export async function settlePlayoffBracket(
-  database: admin.database.Database,
+  database: Database,
   match: { div?: unknown; round?: unknown; isPlayoff?: unknown } | null,
 ): Promise<void> {
   try {

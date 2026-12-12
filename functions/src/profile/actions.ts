@@ -3,10 +3,9 @@
 // Akcje profilowe gracza: urlopy, zapisy na nowy sezon
 // ============================================================================
 
-import { onCall } from "firebase-functions/v2/https";
-import { db } from "../database/connection.js";
-import * as functions from "firebase-functions";
-import * as admin from "firebase-admin";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import type { DataSnapshot } from "firebase-admin/database";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import {
   countSeasonEnrollments,
   enrollmentSeason,
@@ -60,7 +59,7 @@ function isOwnCloudinaryUrl(value: string): boolean {
   }
 }
 
-function firstPlayer(snapshot: admin.database.DataSnapshot): { id: string; data: Record<string, unknown> } | null {
+function firstPlayer(snapshot: DataSnapshot): { id: string; data: Record<string, unknown> } | null {
   if (!snapshot.exists()) return null;
   const record = snapshot.val();
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
@@ -82,13 +81,13 @@ async function findOwnPlayer(uid: string, email: string | null): Promise<{ id: s
     const byEmail = firstPlayer(await players.orderByChild("email").equalTo(email).once("value"));
     if (byEmail) return byEmail;
   }
-  throw new functions.https.HttpsError("not-found", "Nie znaleziono profilu gracza przypisanego do tego konta.");
+  throw new HttpsError("not-found", "Nie znaleziono profilu gracza przypisanego do tego konta.");
 }
 
 function rethrow(error: unknown, fallback: string): never {
-  if (error instanceof functions.https.HttpsError) throw error;
+  if (error instanceof HttpsError) throw error;
   console.error(fallback, error);
-  throw new functions.https.HttpsError("internal", fallback);
+  throw new HttpsError("internal", fallback);
 }
 
 /**
@@ -100,7 +99,7 @@ export const updateVacation = onCall(
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) {
-      throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany, aby edytować urlop.");
+      throw new HttpsError("unauthenticated", "Musisz być zalogowany, aby edytować urlop.");
     }
 
     const { start, end, isDelete } = request.data as {
@@ -119,10 +118,10 @@ export const updateVacation = onCall(
       }
 
       if (!start || !end) {
-        throw new functions.https.HttpsError("invalid-argument", "Brak dat urlopu.");
+        throw new HttpsError("invalid-argument", "Brak dat urlopu.");
       }
       if (new Date(start) > new Date(end)) {
-        throw new functions.https.HttpsError("invalid-argument", "Data końca nie może być przed datą startu.");
+        throw new HttpsError("invalid-argument", "Data końca nie może być przed datą startu.");
       }
 
       await leaveRef.set({ start, end });
@@ -142,14 +141,14 @@ export const enrollForNextSeason = onCall(
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) {
-      throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany, aby zapisać się na sezon.");
+      throw new HttpsError("unauthenticated", "Musisz być zalogowany, aby zapisać się na sezon.");
     }
 
     try {
       const player = await findOwnPlayer(uid, authEmail(request));
       const verified = player.data.verifyAvg === "verified" && player.data.verifyCam === "verified";
       if (!verified) {
-        throw new functions.https.HttpsError("permission-denied", "Wymagana weryfikacja średniej i kamery.");
+        throw new HttpsError("permission-denied", "Wymagana weryfikacja średniej i kamery.");
       }
 
       const database = db();
@@ -159,7 +158,7 @@ export const enrollForNextSeason = onCall(
       ]);
       const currentSeason = Number(seasonSnap.val());
       if (!Number.isFinite(currentSeason) || currentSeason <= 0) {
-        throw new functions.https.HttpsError("failed-precondition", "Nie ustawiono bieżącego sezonu.");
+        throw new HttpsError("failed-precondition", "Nie ustawiono bieżącego sezonu.");
       }
 
       const dates = datesSnap.val() as {
@@ -172,13 +171,13 @@ export const enrollForNextSeason = onCall(
       const today = warsawToday();
       const window = signupWindow(signupStart, signupEnd, today);
       if (window === "unset") {
-        throw new functions.https.HttpsError("failed-precondition", "Administrator nie otworzył zapisów na kolejny sezon.");
+        throw new HttpsError("failed-precondition", "Administrator nie otworzył zapisów na kolejny sezon.");
       }
       if (window === "before") {
-        throw new functions.https.HttpsError("failed-precondition", `Zapisy ruszają ${signupStart}.`);
+        throw new HttpsError("failed-precondition", `Zapisy ruszają ${signupStart}.`);
       }
       if (window === "after") {
-        throw new functions.https.HttpsError("failed-precondition", "Zapisy na kolejny sezon są zakończone.");
+        throw new HttpsError("failed-precondition", "Zapisy na kolejny sezon są zakończone.");
       }
 
       const targetSeason = currentSeason + 1;
@@ -190,7 +189,7 @@ export const enrollForNextSeason = onCall(
         firstName: text(player.data.firstName),
         lastName: text(player.data.lastName),
         nick: text(player.data.nick),
-        enrolledAt: admin.database.ServerValue.TIMESTAMP,
+        enrolledAt: SERVER_TIMESTAMP,
       };
 
       // Cały węzeł, bo limit i powtórny zapis muszą widzieć cudze zgłoszenia.
@@ -209,9 +208,9 @@ export const enrollForNextSeason = onCall(
       if (enrollmentSeason(tx.snapshot.child(player.id).val()) !== targetSeason) {
         const raw = tx.snapshot.val();
         if (raw != null && (typeof raw !== "object" || Array.isArray(raw))) {
-          throw new functions.https.HttpsError("internal", "Nie udało się zapisać na sezon.");
+          throw new HttpsError("internal", "Nie udało się zapisać na sezon.");
         }
-        throw new functions.https.HttpsError("resource-exhausted", "Lista zapisów na kolejny sezon jest pełna.");
+        throw new HttpsError("resource-exhausted", "Lista zapisów na kolejny sezon jest pełna.");
       }
 
       await raiseSignupCount(
@@ -231,10 +230,10 @@ export const enrollForNextSeason = onCall(
 /**
  * Aktualizuje profil gracza: pseudonim (nick) oraz link do Dartcountera.
  */
-export const updateProfile = functions.https.onCall(async (request) => {
+export const updateProfile = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany, aby edytować profil.");
+    throw new HttpsError("unauthenticated", "Musisz być zalogowany, aby edytować profil.");
   }
 
   const { nick, dartcounter } = request.data as { nick?: unknown; dartcounter?: unknown };
@@ -245,7 +244,7 @@ export const updateProfile = functions.https.onCall(async (request) => {
     if (typeof nick === "string") updates.nick = nick.trim();
     if (typeof dartcounter === "string") updates.dartcounter = dartcounter.trim();
     if (Object.keys(updates).length === 0) {
-      throw new functions.https.HttpsError("invalid-argument", "Brak danych do zapisu.");
+      throw new HttpsError("invalid-argument", "Brak danych do zapisu.");
     }
 
     await db().ref("players").child(player.id).update(updates);
@@ -255,27 +254,27 @@ export const updateProfile = functions.https.onCall(async (request) => {
   }
 });
 
-export const joinCup = functions.https.onCall(async (request) => {
+export const joinCup = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany, aby zapisać się do pucharu.");
+    throw new HttpsError("unauthenticated", "Musisz być zalogowany, aby zapisać się do pucharu.");
   }
 
   try {
     const player = await findOwnPlayer(uid, authEmail(request));
     const division = typeof player.data.div === "string" ? player.data.div : "";
     if (!division || division.toUpperCase().includes("POCZEKALNIA")) {
-      throw new functions.https.HttpsError("failed-precondition", "Puchar jest niedostępny w poczekalni.");
+      throw new HttpsError("failed-precondition", "Puchar jest niedostępny w poczekalni.");
     }
     if (player.data.verifyAvg !== "verified" || player.data.verifyCam !== "verified") {
-      throw new functions.https.HttpsError("permission-denied", "Konto nie jest w pełni zweryfikowane. Wymagana akceptacja średniej i kamery.");
+      throw new HttpsError("permission-denied", "Konto nie jest w pełni zweryfikowane. Wymagana akceptacja średniej i kamery.");
     }
 
     const database = db();
     const statusSnap = await database.ref("cup/settings/status").once("value");
     const status = typeof statusSnap.val() === "string" ? statusSnap.val() : "";
     if (!OPEN_CUP_STATUSES.has(status)) {
-      throw new functions.https.HttpsError("failed-precondition", "Zapisy do pucharu są zamknięte.");
+      throw new HttpsError("failed-precondition", "Zapisy do pucharu są zamknięte.");
     }
 
     const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -285,7 +284,7 @@ export const joinCup = functions.https.onCall(async (request) => {
       lastName: text(player.data.lastName),
       nick: text(player.data.nick),
       div: division,
-      joinedAt: admin.database.ServerValue.TIMESTAMP,
+      joinedAt: SERVER_TIMESTAMP,
     });
 
     return { success: true, message: "Pomyślnie zapisano do Pucharu Ligi!" };
@@ -295,15 +294,15 @@ export const joinCup = functions.https.onCall(async (request) => {
 });
 
 /** Zapisuje adres awatara po wgraniu pliku na Cloudinary. */
-export const updateAvatar = functions.https.onCall(async (request) => {
+export const updateAvatar = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany, aby zmienić awatar.");
+    throw new HttpsError("unauthenticated", "Musisz być zalogowany, aby zmienić awatar.");
   }
 
   const { avatarUrl } = request.data as { avatarUrl?: unknown };
   if (typeof avatarUrl !== "string" || !isOwnCloudinaryUrl(avatarUrl)) {
-    throw new functions.https.HttpsError("invalid-argument", "Nieprawidłowy adres awatara.");
+    throw new HttpsError("invalid-argument", "Nieprawidłowy adres awatara.");
   }
 
   try {
@@ -316,15 +315,15 @@ export const updateAvatar = functions.https.onCall(async (request) => {
 });
 
 /** Wysyła zrzut ekranu (AVG lub CAM) do weryfikacji przez administratora. */
-export const submitVerification = functions.https.onCall(async (request) => {
+export const submitVerification = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) {
-    throw new functions.https.HttpsError("unauthenticated", "Musisz być zalogowany.");
+    throw new HttpsError("unauthenticated", "Musisz być zalogowany.");
   }
 
   const { type, fileUrl } = request.data as { type?: unknown; fileUrl?: unknown };
   if ((type !== "avg" && type !== "cam") || typeof fileUrl !== "string" || !isOwnCloudinaryUrl(fileUrl)) {
-    throw new functions.https.HttpsError("invalid-argument", "Brakujące lub nieprawidłowe dane.");
+    throw new HttpsError("invalid-argument", "Brakujące lub nieprawidłowe dane.");
   }
 
   try {

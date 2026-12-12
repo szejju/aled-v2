@@ -4,8 +4,7 @@
 // nadpisuje półkę. Puchary archiwum liczy ten sam silnik co Ceremoniarz
 // z surowej pary players + schedule. Bieżący sezon nie wchodzi do Sezonowca.
 
-import * as admin from "firebase-admin";
-import { archiveDatabase, db } from "../database/connection.js";
+import { archiveDatabase, db, SERVER_TIMESTAMP } from "../database/connection.js";
 import {
   EPIC_MOMENT_DEFINITIONS,
   milestoneDefinition,
@@ -853,7 +852,7 @@ export async function backfillAllPlayerAchievements(): Promise<BackfillAchieveme
   const note = formatBackfillSources(sources, currentMatches, external.externalFailed);
 
   await database.ref("settings/achievementsBackfill").set({
-    at: admin.database.ServerValue.TIMESTAMP,
+    at: SERVER_TIMESTAMP,
     players: ids.length,
     legacyCreated: legacy.created,
     archivedSeasons: seasons.size,

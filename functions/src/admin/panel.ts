@@ -3,9 +3,8 @@
 // Panel sędziowski – akceptacja wyników, walkowery
 // ============================================================================
 
-import * as admin from "firebase-admin";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { db } from "../database/connection.js";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { verifyAdmin } from "./auth.js";
 import { officialResult, settleMatchAchievements } from "../league/playerAchievements.js";
 import { clearDivisionZeroPair, DIVISION_ZERO_SCHEDULE, isDivisionZero } from "../league/divisionZero.js";
@@ -102,7 +101,7 @@ export const awardWalkover = onCall(
       walkoverPlayerId,
       verified: true,
       verifiedAt: Date.now(),
-      timestamp: admin.database.ServerValue.TIMESTAMP,
+      timestamp: SERVER_TIMESTAMP,
       pendingProtocol: null,
       p1Stats: null,
       p2Stats: null,

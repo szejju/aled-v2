@@ -5,14 +5,13 @@
 // użytkownika musi znajdować się na liście `settings/adminEmails`.
 // ============================================================================
 
-import { getAuth } from "firebase-admin/auth";
-import { adminInstance, db } from "../database/connection.js";
+import { adminAuth, db } from "../database/connection.js";
 
 /** Baza operacyjna z `databaseURL` ustawionym w `connection.ts`. */
 export const getDb = () => db();
 
 export const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await getAuth(adminInstance()).getUser(uid);
+  const userRecord = await adminAuth().getUser(uid);
   const email = (userRecord.email || "").toLowerCase();
 
   const snap = await db().ref("settings/adminEmails").once("value");

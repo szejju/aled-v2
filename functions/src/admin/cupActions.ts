@@ -3,24 +3,19 @@
 // Status Pucharu Ligi. Losowanie grup i drabinka żyją w adminFunctions.ts.
 // ============================================================================
 
-import * as functions from "firebase-functions";
-import admin from "firebase-admin";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { db } from "../database/connection.js";
 import { verifyAdmin } from "./auth.js";
 
-const getDb = () => {
-  if (!admin.apps.length) admin.initializeApp();
-  return admin.database();
-};
-
-export const setCupStatusAdmin = functions.https.onCall(async (request) => {
+export const setCupStatusAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid || !(await verifyAdmin(uid)))
-    throw new functions.https.HttpsError("permission-denied", "Brak uprawnień.");
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   const { status } = request.data;
   if (!status)
-    throw new functions.https.HttpsError("invalid-argument", "Brak statusu.");
+    throw new HttpsError("invalid-argument", "Brak statusu.");
 
-  await getDb().ref("cup/settings/status").set(status);
+  await db().ref("cup/settings/status").set(status);
   return { success: true, message: `Status zmieniony na: ${status}` };
 });

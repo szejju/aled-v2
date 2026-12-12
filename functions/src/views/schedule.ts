@@ -1,20 +1,20 @@
 // functions/src/views/schedule.ts
-import * as functions from 'firebase-functions';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db } from '../database/connection.js';
 import { isDivisionZero } from '../league/divisionZero.js';
 import { PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffRoundTitle, playoffStage } from '../league/playoff.js';
 import { playerDirectory } from '../players/publicName.js';
 import { isSingleWalkover, listedScore } from '../league/walkover.js';
 
-export const getSchedule = functions.https.onCall(async (request) => {
+export const getSchedule = onCall(async (request) => {
   const division = request.data?.division; // <--- Używamy request.data
   const group = request.data?.group || null;
 
   if (!division) {
-    throw new functions.https.HttpsError('invalid-argument', 'Musisz podać nazwę dywizji.');
+    throw new HttpsError('invalid-argument', 'Musisz podać nazwę dywizji.');
   }
   if (isDivisionZero(division)) {
-    throw new functions.https.HttpsError('invalid-argument', 'Terminarz Dywizji 0 ma osobny odczyt.');
+    throw new HttpsError('invalid-argument', 'Terminarz Dywizji 0 ma osobny odczyt.');
   }
 
   try {
@@ -122,6 +122,6 @@ export const getSchedule = functions.https.onCall(async (request) => {
 
   } catch (error: any) {
     console.error('Błąd podczas pobierania terminarza:', error);
-    throw new functions.https.HttpsError('internal', error.message);
+    throw new HttpsError('internal', error.message);
   }
 });
