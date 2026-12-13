@@ -2,13 +2,15 @@ import type { App, ServiceAccount } from "firebase-admin/app";
 import type { Auth } from "firebase-admin/auth";
 import type { Database } from "firebase-admin/database";
 
-// ─── Inicjalizacja głównej instancji Firebase (ale-dart-dev) ─────────────────
+// ─── Inicjalizacja głównej instancji Firebase ────────────────────────────────
 // Moduły firebase-admin ładują się dopiero przy pierwszym wywołaniu helpera.
 // Import `lib/index.js` (odkrywanie funkcji przy `firebase deploy`) nie może
 // wołać initializeApp, getDatabase ani otwierać połączenia z archiwum.
-
-const OPERATIONAL_DB_URL =
-  "https://ale-dart-dev-default-rtdb.europe-west1.firebasedatabase.app";
+//
+// Adres bazy operacyjnej:
+//   1. OPERATIONAL_DB_URL (functions/.env.<projectId>)
+//   2. databaseURL z FIREBASE_CONFIG (ustawia to środowisko Cloud Functions)
+//   3. domyślna baza aktywnego projektu, gdy żadnego adresu nie podano
 
 /**
  * Ten sam sentinel co `ServerValue.TIMESTAMP` (`{ ".sv": "timestamp" }`).
@@ -40,6 +42,33 @@ function loadDatabaseModule(): AdminDatabaseModule {
   return require("firebase-admin/database") as AdminDatabaseModule;
 }
 
+function cleanUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim().replace(/\/+$/, "");
+  return trimmed || undefined;
+}
+
+function databaseUrlFromFirebaseConfig(): string | undefined {
+  const raw = process.env.FIREBASE_CONFIG;
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { databaseURL?: unknown };
+    return typeof parsed.databaseURL === "string" ? cleanUrl(parsed.databaseURL) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Adres bazy operacyjnej z env albo z konfiguracji projektu. Puste: SDK bierze domyślną bazę. */
+export function resolveOperationalDbUrl(): string | undefined {
+  return cleanUrl(process.env.OPERATIONAL_DB_URL) ?? databaseUrlFromFirebaseConfig();
+}
+
+function operationalUrlCandidates(): string[] {
+  const urls = [cleanUrl(process.env.OPERATIONAL_DB_URL), databaseUrlFromFirebaseConfig()];
+  return urls.filter((url): url is string => Boolean(url));
+}
+
 /** Domyślna aplikacja, także na ciepłej instancji — bez drugiego initializeApp. */
 function existingDefaultApp(): App | undefined {
   const { getApps, getApp } = loadAppModule();
@@ -56,6 +85,8 @@ function initMainApp(): App {
   if (existing) return existing;
 
   const { cert, initializeApp } = loadAppModule();
+  const databaseURL = resolveOperationalDbUrl();
+  const withUrl = databaseURL ? { databaseURL } : {};
 
   // W środowisku Cloud Functions ADC działa automatycznie.
   // Lokalnie – można ustawić GOOGLE_APPLICATION_CREDENTIALS lub podać ścieżkę jawnie.
@@ -65,7 +96,7 @@ function initMainApp(): App {
     if (serviceAccount && serviceAccount.private_key) {
       return initializeApp({
         credential: cert(serviceAccount),
-        databaseURL: OPERATIONAL_DB_URL,
+        ...withUrl,
       });
     }
   } catch {
@@ -73,9 +104,7 @@ function initMainApp(): App {
   }
 
   try {
-    return initializeApp({
-      databaseURL: OPERATIONAL_DB_URL,
-    });
+    return initializeApp(withUrl);
   } catch (err) {
     const already = existingDefaultApp();
     const message = err instanceof Error ? err.message : "";
@@ -85,13 +114,15 @@ function initMainApp(): App {
 }
 
 /**
- * Zwraca instancję głównej bazy danych Realtime DB dla ale-dart-dev.
+ * Zwraca instancję głównej bazy danych Realtime DB aktywnego projektu.
  * Połączenie powstaje przy pierwszym wywołaniu, nie przy imporcie modułu.
  */
 export function db(): Database {
   if (!defaultDb) {
     const app = initMainApp();
-    defaultDb = loadDatabaseModule().getDatabase(app);
+    const database = loadDatabaseModule();
+    const url = resolveOperationalDbUrl();
+    defaultDb = url ? database.getDatabaseWithUrl(url, app) : database.getDatabase(app);
   }
   return defaultDb;
 }
@@ -116,7 +147,7 @@ function normalizeDbUrl(url: string): string {
 export function archiveDatabase(): Database {
   if (archiveDb) return archiveDb;
 
-  const archiveDbUrl = process.env.ARCHIVE_DB_URL?.trim().replace(/\/+$/, "");
+  const archiveDbUrl = cleanUrl(process.env.ARCHIVE_DB_URL);
   if (!archiveDbUrl) {
     throw new Error(
       "Brak ARCHIVE_DB_URL. Archiwum wymaga osobnej instancji Realtime Database (process.env.ARCHIVE_DB_URL)."
@@ -124,7 +155,10 @@ export function archiveDatabase(): Database {
   }
 
   const normalized = normalizeDbUrl(archiveDbUrl);
-  if (normalized === normalizeDbUrl(OPERATIONAL_DB_URL)) {
+  const pointsAtOperational = operationalUrlCandidates().some(
+    (url) => normalizeDbUrl(url) === normalized,
+  );
+  if (pointsAtOperational) {
     throw new Error(
       "ARCHIVE_DB_URL wskazuje na operacyjną bazę główną. Ustaw adres osobnej instancji."
     );

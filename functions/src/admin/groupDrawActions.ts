@@ -3,7 +3,8 @@
  * Zapis idzie stąd, po weryfikacji admina, a nie wprost z przeglądarki.
  */
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
-import { adminAuth, db } from "../database/connection.js";
+import { db } from "../database/connection.js";
+import { assertAdmin } from "./auth.js";
 import { isDivisionZero } from "../league/divisionZero.js";
 import {
   isErasedPlayer,
@@ -16,31 +17,11 @@ import {
   stripPlayersFromOtherLevels,
 } from "../league/groupDrawStore.js";
 
-const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await adminAuth().getUser(uid);
-  const email = (userRecord.email || "").toLowerCase();
-  const snap = await db().ref("settings/adminEmails").once("value");
-  const raw = snap.val();
-  const entries = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === "object"
-      ? Object.values(raw as Record<string, unknown>)
-      : [];
-  const adminEmails = entries
-    .filter((entry): entry is string => typeof entry === "string")
-    .map((entry) => entry.toLowerCase());
-  return adminEmails.includes(email);
-};
-
 async function requireAdmin(request: CallableRequest): Promise<void> {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) {
-    throw new HttpsError("permission-denied", "Brak uprawnień admina.");
-  }
+  await assertAdmin(request);
 }
 
-/** Odczyt układu koszyków. Reguły RTDB wymagają claimu `admin`, którego to konto nie dostaje. */
+/** Odczyt układu koszyków. Zapis i odczyt idą przez funkcję, po sprawdzeniu admina. */
 export const loadGroupDrawDrafts = onCall(async (request) => {
   await requireAdmin(request);
   const snap = await db().ref("settings/groupDrawDrafts").once("value");

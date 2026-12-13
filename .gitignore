@@ -7,9 +7,12 @@ __v0_jsx-dev-runtime.ts
 .v0-trash/
 .vercel/
 
-# Environment variables
+# Environment variables (klucze webowe Firebase zostają lokalnie)
 .env*
 !.env.example
+# Adresy baz funkcji — bez kluczy prywatnych, potrzebne przy deployu aliasów.
+!functions/.env.ale-dart-dev
+!functions/.env.amatorska-liga-e-darta
 
 # Firebase service account — NIGDY nie commitować kluczy!
 functions/service-account.json

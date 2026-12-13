@@ -6,7 +6,8 @@
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { Database } from "firebase-admin/database";
-import { adminAuth, archiveDatabase, db, SERVER_TIMESTAMP } from "../database/connection.js";
+import { archiveDatabase, db, SERVER_TIMESTAMP } from "../database/connection.js";
+import { callerIsAdmin, type AdminToken } from "./auth.js";
 import { awardSeasonTrophies, persistSeasonClose, type SeasonClose } from "../league/ceremony.js";
 import {
   officialResult,
@@ -24,18 +25,9 @@ import { chosenWalkoverMargin, CUP_WALKOVER_SETS, scoresForWinner } from "../lea
 import { buildSummerStandings } from "../summer_league/actions.js";
 import { summerMatchKey } from "../summer_league/scoreRules.js";
 
-// Funkcja weryfikująca uprawnienia administratora
-const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await adminAuth().getUser(uid);
-  const email = (userRecord.email || "").toLowerCase();
-
-  const snap = await db().ref("settings/adminEmails").once("value");
-  const adminEmails: string[] = (snap.val() || []).map((e: string) =>
-    e.toLowerCase()
-  );
-
-  return adminEmails.includes(email);
-};
+// Claim `admin` albo e-mail na `settings/adminEmails`.
+const verifyAdmin = async (uid: string, token?: AdminToken): Promise<boolean> =>
+  callerIsAdmin(uid, token);
 
 // ---- approveMatchResult --------------------------------------------------
 
@@ -45,7 +37,7 @@ export const approveMatchResult = onCall(async (request) => {
   if (!uid)
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
-  const isAdmin = await verifyAdmin(uid);
+  const isAdmin = await verifyAdmin(uid, request.auth?.token);
   if (!isAdmin)
     throw new HttpsError(
       "permission-denied",
@@ -160,7 +152,7 @@ export const rejectMatchResult = onCall(async (request) => {
   if (!uid)
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
-  const isAdmin = await verifyAdmin(uid);
+  const isAdmin = await verifyAdmin(uid, request.auth?.token);
   if (!isAdmin)
     throw new HttpsError(
       "permission-denied",
@@ -226,7 +218,7 @@ export const verifyPlayerFeature = onCall(async (request) => {
   if (!uid)
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
-  const isAdmin = await verifyAdmin(uid);
+  const isAdmin = await verifyAdmin(uid, request.auth?.token);
   if (!isAdmin)
     throw new HttpsError(
       "permission-denied",
@@ -303,7 +295,7 @@ export const deletePlayerDefinitively = onCall(async (request) => {
   if (!uid)
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
 
-  const isAdmin = await verifyAdmin(uid);
+  const isAdmin = await verifyAdmin(uid, request.auth?.token);
   if (!isAdmin)
     throw new HttpsError(
       "permission-denied",
@@ -335,7 +327,7 @@ export const deletePlayerDefinitively = onCall(async (request) => {
 export const assignPlayerToDivision = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
 
   const { playerId, division } = request.data;
   if (!playerId || !division) throw new HttpsError('invalid-argument', 'Brakujące dane.');
@@ -414,7 +406,7 @@ function awardScheduledWalkovers(
 export const kickPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { playerId, walkoverScore, isCup } = request.data;
   const walkoverLegs = typeof walkoverScore === "number" ? walkoverScore : Number(walkoverScore);
@@ -481,7 +473,7 @@ export const kickPlayer = onCall(async (request) => {
 export const replacePlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { oldPlayerId, newPlayerId, isCup, oldPlayerDiv } = request.data;
   if (!oldPlayerId || !newPlayerId) throw new HttpsError('invalid-argument', 'Brakujące dane.');
@@ -607,7 +599,7 @@ function playerIsHeld(player: Record<string, unknown>): boolean {
 export const restoreHeldPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) throw new HttpsError("permission-denied", "Brak uprawnień.");
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   const data = request.data as { playerId?: unknown } | null;
   const playerId = readHeldPlayerId(data?.playerId);
@@ -807,7 +799,7 @@ function scrubArchiveTree(
 export const eraseHeldPlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) throw new HttpsError("permission-denied", "Brak uprawnień.");
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   const data = request.data as { playerId?: unknown } | null;
   const playerId = readHeldPlayerId(data?.playerId);
@@ -897,7 +889,7 @@ export const eraseHeldPlayer = onCall(async (request) => {
 export const handleExceptionRequest = onCall(async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Brak autoryzacji.');
-  if (!(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień admina.');
 
   const { matchId, isCup, action } = request.data;
   // action: 'approve' | 'reject'
@@ -942,7 +934,8 @@ export const handleExceptionRequest = onCall(async (request) => {
 
 export const saveLeagueLevel = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { level, groups, promo, playoffs, releg, playersLimit } = request.data;
   if (!level || !groups) throw new HttpsError('invalid-argument', 'Brakujące dane poziomu.');
@@ -955,7 +948,8 @@ export const saveLeagueLevel = onCall(async (request) => {
 
 export const deleteLeagueLevel = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { level } = request.data;
   if (!level) throw new HttpsError('invalid-argument', 'Brak poziomu.');
@@ -968,7 +962,8 @@ export const deleteLeagueLevel = onCall(async (request) => {
 
 export const massAssignPlayers = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token))) throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { playerIds, targetDiv } = request.data;
   if (!Array.isArray(playerIds) || playerIds.length === 0 || targetDiv === undefined) {
@@ -1120,7 +1115,8 @@ async function recalculatePlayerGlobalStats(
 
 export const adminSaveMatchResult = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError(
       "permission-denied",
       "Brak uprawnień.",
@@ -1235,7 +1231,8 @@ export const adminSaveMatchResult = onCall(async (request) => {
 
 export const addSinglePlayer = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError("permission-denied", "Brak uprawnień.");
   const { firstName, lastName, nick, div } = request.data;
   if (!firstName || !lastName)
@@ -1258,7 +1255,8 @@ export const addSinglePlayer = onCall(async (request) => {
 
 export const deletePlayerAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError("permission-denied", "Brak uprawnień.");
   const { playerId } = request.data;
   if (!playerId)
@@ -1277,7 +1275,8 @@ export const deletePlayerAdmin = onCall(async (request) => {
 
 export const saveNewsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnien.');
   const { id, title, content, imageUrl } = request.data;
   if (!title || !content)
@@ -1298,7 +1297,8 @@ export const saveNewsAdmin = onCall(async (request) => {
 
 export const deleteNewsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnien.');
   if (!request.data.id)
     throw new HttpsError('invalid-argument', 'Brak ID.');
@@ -1310,7 +1310,8 @@ export const deleteNewsAdmin = onCall(async (request) => {
 
 export const updateGlobalSettings = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnien.');
   
   const { startDate, enrollmentEndDate, currentSeason } = request.data;
@@ -1353,7 +1354,8 @@ function forceDatePath(scope: "league" | "cup" | "summer" | "division0"): string
 
 export const forceMatchDateAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError("permission-denied", "Brak uprawnien.");
 
   const data = forceDateRecord(request.data);
@@ -1405,7 +1407,8 @@ function toRtdb<T>(value: T): T {
 
 export const archiveCurrentSeason = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError("permission-denied", "Brak uprawnień.");
 
   let archiveDb: Database;
@@ -1579,7 +1582,8 @@ export const archiveCurrentSeason = onCall(async (request) => {
 
 export const setDoubleWalkoverAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { matchId, isDivisionZero: divisionZeroFlag } = request.data ?? {};
@@ -1644,7 +1648,8 @@ export const setDoubleWalkoverAdmin = onCall(async (request) => {
 
 export const adminAwardCupWalkover = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnień.');
 
   const { matchId, walkoverPlayerId, walkoverScore } = request.data ?? {};
@@ -1693,7 +1698,8 @@ export const adminAwardCupWalkover = onCall(async (request) => {
 
 export const manageAdminEmails = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { email, action } = request.data;
   if (!email || !['add', 'remove'].includes(action))
@@ -1715,7 +1721,8 @@ export const manageAdminEmails = onCall(async (request) => {
 export const linkAdminProfile = onCall(async (request) => {
   const uid = request.auth?.uid;
   const email = request.auth?.token.email;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { playerId } = request.data;
   if (!playerId)
@@ -1731,7 +1738,8 @@ export const linkAdminProfile = onCall(async (request) => {
 
 export const generatePlayoffsAdmin = onCall(async (request) => {
   const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
     throw new HttpsError('permission-denied', 'Brak uprawnień.');
   const { target, matches } = request.data;
   const targetText = typeof target === "string" ? target.trim() : "";
@@ -1870,7 +1878,7 @@ export const manageSummerLeagueSettings = onCall(async (request) => {
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
 
-  const isAdmin = await verifyAdmin(uid);
+  const isAdmin = await verifyAdmin(uid, request.auth?.token);
   if (!isAdmin) {
     throw new HttpsError(
       "permission-denied",
@@ -2077,7 +2085,7 @@ export const generateSummerSchedule = onCall(async (request) => {
   if (!uid) {
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
-  if (!(await verifyAdmin(uid))) {
+  if (!(await verifyAdmin(uid, request.auth?.token))) {
     throw new HttpsError("permission-denied", "Brak uprawnień admina.");
   }
 
@@ -2141,11 +2149,11 @@ export const generateSummerSchedule = onCall(async (request) => {
 
 const SUMMER_UID = /^[A-Za-z0-9_-]{1,128}$/;
 
-async function requireSummerAdmin(authUid: string | undefined): Promise<void> {
+async function requireSummerAdmin(authUid: string | undefined, token?: AdminToken): Promise<void> {
   if (!authUid) {
     throw new HttpsError("unauthenticated", "Brak autoryzacji.");
   }
-  if (!(await verifyAdmin(authUid))) {
+  if (!(await verifyAdmin(authUid, token))) {
     throw new HttpsError("permission-denied", "Brak uprawnień admina.");
   }
 }
@@ -2286,7 +2294,7 @@ function rethrowSummerAdmin(error: unknown, logLabel: string, fallback: string):
  * Tabela liczy się z tego, co zostaje, w tym samym `update()`.
  */
 export const removeSummerLeaguePlayer = onCall(async (request) => {
-  await requireSummerAdmin(request.auth?.uid);
+  await requireSummerAdmin(request.auth?.uid, request.auth?.token);
   const playerUid = readRemoveSummerPayload(request.data);
   const database = db();
 
@@ -2337,7 +2345,7 @@ export const removeSummerLeaguePlayer = onCall(async (request) => {
  * a terminarz wymienia `p1Id`/`p2Id` i imiona. Jeden `update()` razem z tabelą.
  */
 export const replaceSummerLeaguePlayer = onCall(async (request) => {
-  await requireSummerAdmin(request.auth?.uid);
+  await requireSummerAdmin(request.auth?.uid, request.auth?.token);
   const { oldUid, newUid } = readReplaceSummerPayload(request.data);
   const database = db();
 

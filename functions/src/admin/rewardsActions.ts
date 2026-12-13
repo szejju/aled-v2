@@ -8,15 +8,12 @@
 
 import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
 import { backfillAllPlayerAchievements } from "../league/playerAchievements.js";
-import { verifyAdmin } from "./auth.js";
+import { assertAdmin } from "./auth.js";
 
 const backfillOptions = { timeoutSeconds: 300, memory: "512MiB" as const };
 
 async function runBackfill(request: CallableRequest<unknown>) {
-  const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid))) {
-    throw new HttpsError("permission-denied", "Brak uprawnień.");
-  }
+  await assertAdmin(request, "Brak uprawnień.");
 
   try {
     const result = await backfillAllPlayerAchievements();

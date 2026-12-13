@@ -12,15 +12,17 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PlayerCardModal from '@/components/player/PlayerCardModal.vue'
+import { useAuth } from '@/composables/useAuth'
 import {
   getDivisionTable,
   getPlayersList,
   type DivisionTablePlayer,
   type DivisionConfig,
   type DivisionPenalty,
+  type PlayerListItem,
 } from '@/services/api'
 import { publicPlayerLabel } from '@/utils/playerName'
-import { isDivisionZero } from '@/utils/divisions'
+import { isDivisionZero, isPlayableDivision } from '@/utils/divisions'
 import { getDivisionZeroTable } from '@/services/api'
 
 type FormResult = 'W' | 'D' | 'L' | 'N'
@@ -44,6 +46,8 @@ const extractGroup = (divId: string): string | null => {
 }
 
 const allRawDivisions = ref<DivisionTab[]>([]) // Wszystkie wpisy (z grupami)
+const roster = ref<PlayerListItem[]>([])
+const { playerId, loading: authLoading } = useAuth()
 
 /** Główne dywizje (unikalne numery). */
 const mainDivisions = computed<{ id: string; label: string }[]>(() => {
@@ -135,6 +139,19 @@ const syncQuery = () => {
 
 const isZeroMode = computed(() => selectedMainDiv.value === 'D0')
 
+/** Dywizja zalogowanego gracza. Poczekalnia i brak przypisania nie otwierają tabeli. */
+const ownDivision = (): { div: string; group: string | null } | null => {
+  const id = playerId.value
+  if (!id) return null
+  const label = roster.value.find((player) => player.id === id)?.div?.trim() ?? ''
+  if (!label || /poczekalnia/i.test(label)) return null
+  if (isDivisionZero(label)) return { div: '0', group: null }
+  if (!isPlayableDivision(label)) return null
+  const div = extractDivNum(label)
+  if (!div) return null
+  return { div, group: extractGroup(label) }
+}
+
 const applyQueryDivision = () => {
   const fromQuery = queryDivision()
   if (fromQuery?.div === '0' || fromQuery?.div.toUpperCase() === 'D0') {
@@ -143,11 +160,21 @@ const applyQueryDivision = () => {
     return
   }
   if (fromQuery && pickDivision(fromQuery.div, fromQuery.group)) return
-  // Brak parametru (wejście na /tabela albo klik „Tabela” w menu) wraca do pierwszej dywizji.
+  // Adres bez dywizji: sesja może dojść po liście graczy. Inaczej mignie Dywizja 1.
+  if (authLoading.value) return
+  const own = ownDivision()
+  if (own?.div === '0') {
+    selectedMainDiv.value = 'D0'
+    selectedGroup.value = null
+    return
+  }
+  if (own && pickDivision(own.div, own.group)) return
   if (mainDivisions.value.length > 0) {
     pickDivision(mainDivisions.value[0].id, null)
   }
 }
+
+const loading = ref(true)
 
 /** Dynamicznie odkrywa wszystkie dywizje, odrzuca POCZEKALNIA i sortuje */
 onMounted(async () => {
@@ -162,9 +189,19 @@ onMounted(async () => {
       const nb = parseInt(b.replace(/\D/g, ''), 10) || 99
       return na - nb || a.localeCompare(b)
     })
+    roster.value = res.players ?? []
     allRawDivisions.value = uniqueDivs.map((id) => ({ id, label: id }))
     applyQueryDivision()
-  } catch { /* fallback */ }
+    if (!selectedMainDiv.value && !authLoading.value) loading.value = false
+  } catch {
+    loading.value = false
+  }
+})
+
+// Sesja dochodzi po starcie widoku. Adres z dywizją (kafelek, udostępniony link) zostaje.
+watch([authLoading, playerId], () => {
+  if (!allRawDivisions.value.length || queryDivision()) return
+  applyQueryDivision()
 })
 
 const COLUMN_COUNT = 10
@@ -173,7 +210,6 @@ const COLUMN_COUNT = 10
  *  Stan + pobieranie danych
  * ------------------------------------------------------------------ */
 
-const loading = ref(false)
 const error = ref<string | null>(null)
 
 const tablePlayers = ref<DivisionTablePlayer[]>([])
@@ -218,6 +254,7 @@ const fetchTable = async () => {
     try {
       const res = await getDivisionZeroTable({})
       tablePlayers.value = res.players ?? []
+      brokenAvatars.value = {}
       config.value = { promo: 0, playoffs: 0, releg: 0 }
       penalties.value = []
     } catch (err) {
@@ -237,6 +274,7 @@ const fetchTable = async () => {
   try {
     const res = await getDivisionTable({ division: divId })
     tablePlayers.value = res.players ?? []
+    brokenAvatars.value = {}
     config.value = res.config ?? null
     penalties.value = res.penalties ?? []
   } catch (err) {
@@ -306,6 +344,33 @@ const rankClass = (index: number, player: DivisionTablePlayer): string =>
 
 /** Wyciszenie statystyk gracza zdyskwalifikowanego. */
 const dimClass = (player: DivisionTablePlayer): string => (player.isDisqualified ? 'opacity-50' : '')
+
+const rosterById = computed(() => {
+  const map = new Map<string, PlayerListItem>()
+  for (const player of roster.value) map.set(player.id, player)
+  return map
+})
+
+/** Pęknięty adres nie zostaje pustym prostokątem — wraca miejsce na awatar. */
+const brokenAvatars = ref<Record<string, true>>({})
+
+const markAvatarBroken = (id: string) => {
+  if (brokenAvatars.value[id]) return
+  brokenAvatars.value = { ...brokenAvatars.value, [id]: true }
+}
+
+const standingAvatar = (player: DivisionTablePlayer): string => {
+  if (brokenAvatars.value[player.id]) return ''
+  const listed = rosterById.value.get(player.id)
+  const url = player.avatarUrl || player.photoUrl || listed?.avatarUrl || listed?.photoUrl || ''
+  return typeof url === 'string' ? url.trim() : ''
+}
+
+const playerInitials = (player: DivisionTablePlayer): string => {
+  const first = (player.firstName ?? '').trim().charAt(0)
+  const last = (player.lastName ?? '').trim().charAt(0)
+  return `${first}${last}`.toUpperCase() || '?'
+}
 
 // Wybrany gracz dla modala profilu.
 const selectedPlayer = ref<DivisionTablePlayer | null>(null)
@@ -415,24 +480,28 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
         </div>
 
         <div class="overflow-x-auto">
-          <table class="w-full min-w-[860px] border-collapse text-left">
+          <table class="w-full min-w-[calc(100%+9rem)] table-fixed border-collapse text-left md:min-w-[860px] md:table-auto">
             <caption class="sr-only">
               Tabela {{ activeDivision?.label }}: pozycja, zawodnik, mecze, zwycięstwa, remisy,
               porażki, legi, forma, średnia i punkty po odjęciu kar.
+              Na wąskim ekranie widać mecze, zwycięstwa, remisy, porażki i punkty.
+              Średnia i forma z pięciu meczów są za punktami, po przesunięciu tabeli w bok.
             </caption>
             <thead>
               <tr class="border-b border-line bg-surface-2/70">
-                <th scope="col" class="label p-4 text-center text-muted">#</th>
-                <th v-if="isZeroMode" scope="col" class="label p-4 text-center text-sky-300" title="Rozegrane mecze">M</th>
-                <th scope="col" class="label p-4 text-muted">Zawodnik</th>
-                <th v-if="!isZeroMode" scope="col" class="label p-4 text-center text-muted" title="Rozegrane mecze">M</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Zwycięstwa">W</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Remisy">D</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Porażki">L</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Legi: wygrane : przegrane">Legi</th>
-                <th scope="col" class="label p-4 text-center text-muted">Forma</th>
-                <th scope="col" class="label p-4 text-center text-muted" title="Średnia ligowa">Śr.</th>
-                <th scope="col" class="label p-4 text-center text-muted">Pkt</th>
+                <th scope="col" class="label w-8 px-1 py-3 text-center text-muted md:w-auto md:p-4">#</th>
+                <th v-if="isZeroMode" scope="col" class="label w-8 px-0.5 py-3 text-center text-sky-300 md:w-auto md:p-4" title="Rozegrane mecze">M</th>
+                <th scope="col" class="label px-2 py-3 text-muted md:p-4">Zawodnik</th>
+                <th v-if="!isZeroMode" scope="col" class="label w-8 px-0.5 py-3 text-center text-muted md:w-auto md:p-4" title="Rozegrane mecze">M</th>
+                <th scope="col" class="label w-8 px-0.5 py-3 text-center text-muted md:w-auto md:p-4" title="Zwycięstwa">W</th>
+                <th scope="col" class="label w-8 px-0.5 py-3 text-center text-muted md:w-auto md:p-4" title="Remisy">D</th>
+                <th scope="col" class="label w-8 px-0.5 py-3 text-center text-muted md:w-auto md:p-4" title="Porażki">L</th>
+                <th scope="col" class="label hidden p-4 text-center text-muted md:table-cell" title="Legi: wygrane : przegrane">Legi</th>
+                <th scope="col" class="label hidden p-4 text-center text-muted md:table-cell">Forma</th>
+                <th scope="col" class="label hidden p-4 text-center text-muted md:table-cell" title="Średnia ligowa">Śr.</th>
+                <th scope="col" class="label w-10 px-0.5 py-3 text-center text-muted md:w-auto md:p-4">Pkt</th>
+                <th scope="col" class="label w-[3.75rem] px-1 py-3 text-center text-muted md:hidden" title="Średnia ligowa">Śr.</th>
+                <th scope="col" class="label w-[5.25rem] px-1 py-3 text-center text-muted md:hidden" title="Forma z pięciu ostatnich meczów">Forma</th>
               </tr>
             </thead>
 
@@ -452,23 +521,38 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
                 :class="statusClass(idx, p)"
               >
                 <!-- Pozycja -->
-                <td class="p-4 text-center font-display text-lg font-black tabular-nums" :class="rankClass(idx, p)">
+                <td class="px-1 py-3 text-center font-display text-base font-black tabular-nums md:p-4 md:text-lg" :class="rankClass(idx, p)">
                   {{ idx + 1 }}
                 </td>
-                <td v-if="isZeroMode" class="p-4 text-center font-display text-lg font-black tabular-nums text-sky-300" :class="dimClass(p)">
+                <td v-if="isZeroMode" class="px-0.5 py-3 text-center font-display text-sm font-black tabular-nums whitespace-nowrap text-sky-300 md:p-4 md:text-lg" :class="dimClass(p)">
                   {{ p.st.m }}
                 </td>
 
                 <!-- Zawodnik -->
                 <td
-                  class="group cursor-pointer p-4"
+                  class="group min-w-0 cursor-pointer px-2 py-3 md:p-4"
                   :title="`Otwórz kartę zawodnika: ${publicPlayerLabel(p.firstName, p.lastName)}`"
                   @click="showPlayerCardModal(p)"
                 >
-                  <div class="flex flex-col leading-tight">
-                    <span class="flex flex-wrap items-center gap-1.5">
+                  <div class="flex min-w-0 items-center gap-2 md:gap-3">
+                    <span
+                      class="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-surface-2 font-display text-[10px] font-black uppercase tracking-wide ring-1 ring-line md:size-10 md:text-xs"
+                      :class="p.isDisqualified ? 'text-danger opacity-60' : 'text-muted'"
+                      aria-hidden="true"
+                    >
+                      <img
+                        v-if="standingAvatar(p)"
+                        :src="standingAvatar(p)"
+                        alt=""
+                        class="size-full object-cover"
+                        @error="markAvatarBroken(p.id)"
+                      />
+                      <span v-else>{{ playerInitials(p) }}</span>
+                    </span>
+                    <div class="flex min-w-0 flex-col leading-tight">
+                    <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span
-                        class="cursor-pointer font-display text-sm font-extrabold uppercase tracking-wide transition-colors hover:text-accent"
+                        class="cursor-pointer break-words font-display text-xs font-extrabold uppercase tracking-wide transition-colors hover:text-accent md:text-sm"
                         :class="p.isDisqualified ? 'text-danger line-through' : 'text-fg'"
                       >
                         {{ publicPlayerLabel(p.firstName, p.lastName) }}
@@ -494,28 +578,29 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
                     >
                       „{{ p.nick }}”
                     </span>
+                    </div>
                   </div>
                 </td>
 
                 <!-- Statystyki meczowe -->
-                <td v-if="!isZeroMode" class="p-4 text-center font-display text-base font-bold tabular-nums text-fg/80" :class="dimClass(p)">
+                <td v-if="!isZeroMode" class="px-0.5 py-3 text-center font-display text-sm font-bold tabular-nums whitespace-nowrap text-fg/80 md:p-4 md:text-base" :class="dimClass(p)">
                   {{ p.st.m }}
                 </td>
-                <td class="p-4 text-center font-display text-base font-bold tabular-nums text-lime" :class="dimClass(p)">
+                <td class="px-0.5 py-3 text-center font-display text-sm font-bold tabular-nums whitespace-nowrap text-lime md:p-4 md:text-base" :class="dimClass(p)">
                   {{ p.st.w }}
                 </td>
-                <td class="p-4 text-center font-display text-base font-bold tabular-nums text-muted" :class="dimClass(p)">
+                <td class="px-0.5 py-3 text-center font-display text-sm font-bold tabular-nums whitespace-nowrap text-muted md:p-4 md:text-base" :class="dimClass(p)">
                   {{ p.st.d }}
                 </td>
-                <td class="p-4 text-center font-display text-base font-bold tabular-nums text-danger" :class="dimClass(p)">
+                <td class="px-0.5 py-3 text-center font-display text-sm font-bold tabular-nums whitespace-nowrap text-danger md:p-4 md:text-base" :class="dimClass(p)">
                   {{ p.st.l }}
                 </td>
-                <td class="p-4 text-center font-display text-sm font-bold tabular-nums text-muted" :class="dimClass(p)">
+                <td class="hidden p-4 text-center font-display text-sm font-bold tabular-nums text-muted md:table-cell" :class="dimClass(p)">
                   {{ p.st.lw }}:{{ p.st.ll }}
                 </td>
 
                 <!-- Forma -->
-                <td class="p-4">
+                <td class="hidden p-4 md:table-cell">
                   <div
                     class="flex items-center justify-center gap-1"
                     :class="p.isDisqualified ? 'opacity-30 grayscale' : ''"
@@ -531,16 +616,35 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
                 </td>
 
                 <!-- Średnia -->
-                <td class="p-4 text-center font-display text-base font-extrabold tabular-nums text-fg" :class="dimClass(p)">
+                <td class="hidden p-4 text-center font-display text-base font-extrabold tabular-nums text-fg md:table-cell" :class="dimClass(p)">
                   {{ p.st.realAvg.toFixed(2) }}
                 </td>
 
                 <!-- Punkty -->
                 <td
-                  class="p-4 text-center font-display text-lg font-black tabular-nums"
+                  class="px-0.5 py-3 text-center font-display text-base font-black tabular-nums whitespace-nowrap md:p-4 md:text-lg"
                   :class="p.isDisqualified ? 'text-danger opacity-50' : 'bg-lime/10 text-accent'"
                 >
                   {{ p.st.pts }}
+                </td>
+
+                <!-- Średnia i forma dopiero po przesunięciu, za punktami. -->
+                <td class="px-1 py-3 text-center font-display text-sm font-extrabold tabular-nums whitespace-nowrap text-fg md:hidden" :class="dimClass(p)">
+                  {{ p.st.realAvg.toFixed(2) }}
+                </td>
+                <td class="px-1 py-3 md:hidden">
+                  <div
+                    class="flex items-center justify-center gap-1"
+                    :class="p.isDisqualified ? 'opacity-30 grayscale' : ''"
+                  >
+                    <span
+                      v-for="(result, dotIndex) in lastFive(p.st.form)"
+                      :key="`${p.id}-scroll-${dotIndex}`"
+                      class="size-2.5 shrink-0 rounded-full"
+                      :class="dotClass[result]"
+                      :title="dotTitle[result]"
+                    />
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -550,6 +654,7 @@ const showPlayerCardModal = (player: DivisionTablePlayer) => {
         <p class="border-t border-line px-6 py-4 text-xs text-muted">
           Kolejność w tabeli ustalana jest następująco: punkty po odjęciu kar → różnica legów → wygrane legi → bilans H2H.
           Zdyskwalifikowani zawodnicy zawsze zamykają tabelę i nie zajmują miejsc barażowych.
+          <span class="mt-2 block md:hidden">Średnia i forma z pięciu meczów są za punktami — przesuń tabelę w bok.</span>
         </p>
       </section>
 

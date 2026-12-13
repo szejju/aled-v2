@@ -5,12 +5,10 @@
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
-import { verifyAdmin } from "./auth.js";
+import { assertAdmin } from "./auth.js";
 
 export const setCupStatusAdmin = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid || !(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnień.");
+  await assertAdmin(request, "Brak uprawnień.");
 
   const { status } = request.data;
   if (!status)

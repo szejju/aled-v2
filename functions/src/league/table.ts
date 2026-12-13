@@ -84,15 +84,29 @@ function divisionLabel(raw: Record<string, unknown>): string {
   return "";
 }
 
+/** Protokół czeka na sędziego. Sam wynik liczbowy tu nie wystarcza. */
+const AWAITING_REFEREE = new Set(["pending_result", "pending_approval"]);
+
+function storedLeagueScore(raw: Record<string, unknown>): boolean {
+  const score1 = numberScore(raw.score1 ?? raw.homeScore ?? raw.p1Score);
+  const score2 = numberScore(raw.score2 ?? raw.awayScore ?? raw.p2Score);
+  return score1 !== null && score2 !== null;
+}
+
 /**
  * Sezon 2 nie zapisywał `status`. Rozegrany mecz ma `isPlayed: true`.
  * Obustronny walkover bywa samą flagą i wynikiem 0:0, bez statusu.
- * `proposed` / `accepted` / `scheduled` zostają poza tabelą, dopóki nie ma `isPlayed`.
+ * Walkower przy wyrzuceniu gracza bywa zapisany jako wynik 6:0 albo 5:0
+ * przy starym statusie `accepted` / `scheduled`, bez `isPlayed`.
+ * Termin bez wyniku (`proposed`, `accepted`, `scheduled`) zostaje poza tabelą.
+ * `pending_result` czeka na sędziego i nie wchodzi, nawet gdy ktoś zdążył wpisać liczby.
  */
 function legacyClosed(raw: Record<string, unknown>): boolean {
   const status = statusOf(raw);
   if (OFFICIAL_STATUSES.has(status)) return true;
   if (flagTrue(raw.isPlayed) || flagTrue(raw.played)) return true;
+  if (AWAITING_REFEREE.has(status) || asRecord(raw.pendingProtocol)) return false;
+  if (storedLeagueScore(raw)) return true;
   if (status !== "") return false;
   return flagTrue(raw.isDoubleWO) || flagTrue(raw.isSingleWO) || flagTrue(raw.isWalkover);
 }
@@ -148,9 +162,10 @@ export function isBarrageMatch(match: unknown): boolean {
 
 /**
  * Mecz ligowy, z którego wolno liczyć tabelę.
- * Bieżący sezon: status `played` / `approved`.
+ * Bieżący sezon: status `played` / `approved`, albo zapisany wynik liczbowy
+ * (także walkover, któremu został status terminu).
  * Archiwum: także `finished`, `walkover` i `isPlayed === true`.
- * Zaplanowane, zgłoszone i odrzucone protokoły nie mają tu wstępu.
+ * Termin bez wyniku oraz protokół u sędziego nie mają tu wstępu.
  */
 export function isOfficialLeagueMatch(match: unknown): boolean {
   const raw = asRecord(match);

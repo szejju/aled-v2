@@ -5,6 +5,7 @@
 
 import { onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
+import { assertAdmin } from "./auth.js";
 
 /**
  * Aktualizuje ustawienia dywizji (divisionsSettings/{divisionId}).
@@ -14,6 +15,7 @@ import { db } from "../database/connection.js";
 export const updateDivisionSettings = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { division, config } = request.data as {
       division: string;
       config: { promo: number; playoffs: number; releg: number };
@@ -39,6 +41,7 @@ export const updateDivisionSettings = onCall(
 export const updateLeagueSettings = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { settings } = request.data as {
       settings: Record<string, unknown>;
     };
@@ -63,6 +66,7 @@ export const updateLeagueSettings = onCall(
 export const updateRules = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { rules } = request.data as { rules: string };
 
     if (typeof rules !== "string") {
@@ -85,6 +89,7 @@ export const updateRules = onCall(
 export const manageReferees = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { emails, action } = request.data as {
       emails: string[];
       action: "add" | "remove";

@@ -4,7 +4,7 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { DataSnapshot, Database } from "firebase-admin/database";
 import { db, SERVER_TIMESTAMP } from "../database/connection.js";
-import { verifyAdmin } from "../admin/auth.js";
+import { assertAdmin } from "../admin/auth.js";
 import {
   DIVISION_ZERO_LABEL,
   DIVISION_ZERO_PAIRS,
@@ -323,9 +323,7 @@ export const getDivisionZeroSchedule = onCall({ cors: true }, async () => {
 });
 
 export const promoteFromDivisionZero = onCall({ cors: true }, async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid))) throw new HttpsError("permission-denied", "Brak uprawnień.");
+  await assertAdmin(request, "Brak uprawnień.");
 
   const data = (request.data ?? {}) as { oldPlayerId?: unknown; newPlayerId?: unknown };
   const oldPlayerId = safeId(data.oldPlayerId);

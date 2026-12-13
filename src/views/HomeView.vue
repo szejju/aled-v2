@@ -23,7 +23,7 @@ const recentResults = ref<ScheduleMatch[]>([])
 const upcomingMatches = ref<ScheduleMatch[]>([])
 
 const socialLinks = {
-  discord: 'https://discord.com/invite/RU4RZUTZZU',
+  discord: 'https://discord.com/invite/Q9kXAddFCW',
   tiktok: 'https://www.tiktok.com/@aledarts4',
   facebook: 'https://www.facebook.com/profile.php?id=61573328798869',
 }

@@ -21,8 +21,13 @@ interface Props {
   /** Czy gracz jest w poczekalni (brak dywizji lub dywizja="POCZEKALNIA") */
   isWaitingRoom?: boolean
   loading?: boolean
-  /** `settings/scheduleDates.leagueStart` — od tego dnia sezon jest aktywny. */
+  /**
+   * `settings/scheduleDates.leagueStart` — start sezonu z `enrolledSeason`,
+   * nie bieżącej rozgrywki. Zapis dat ustawia ten numer na sezon następny.
+   */
   leagueStart?: string
+  /** Sezon, którego dotyczy `leagueStart`. Zero, gdy w ustawieniach go nie ma. */
+  leagueSeason?: number
   /** Okno zapisów z panelu admina (`signupStart` / `signupEnd`). */
   signupStart?: string
   signupEnd?: string
@@ -41,6 +46,7 @@ interface Emits {
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
   leagueStart: '',
+  leagueSeason: 0,
   signupStart: '',
   signupEnd: '',
   cupEnrolled: false,
@@ -73,7 +79,20 @@ function formatPl(iso: string): string {
   return year && month && day ? `${day}.${month}.${year}` : iso
 }
 
+/** Data w harmonogramie jest startem sezonu następnego, dopóki bieżący ma niższy numer. */
+const announcesNextSeason = computed(() => {
+  const stamped = props.leagueSeason
+  return Number.isInteger(stamped) && stamped > props.data.currentSeason
+})
+/** Numer przy dacie startu. Bieżący sezon zostaje tylko przy starym zapisie bez `enrolledSeason`. */
+const startingSeason = computed(() => {
+  const stamped = props.leagueSeason
+  if (Number.isInteger(stamped) && stamped > 0) return stamped
+  return props.data.currentSeason
+})
 const leagueHasStarted = computed(() => {
+  // Trwający sezon nie znika przez datę startu kolejnego. Ta data wchodzi po zamknięciu obecnego.
+  if (announcesNextSeason.value) return true
   if (!ISO_DATE.test(props.leagueStart)) return true
   return warsawToday() >= props.leagueStart
 })
@@ -167,7 +186,7 @@ watch(() => userData.value?.uid ?? '', () => { void loadSummerStatus() }, { imme
         </template>
         <template v-else>
           <div v-if="isWaitingRoom" class="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs font-extrabold uppercase text-amber-400 w-full">Poczekalnia Ligi</div>
-          <div v-else-if="!leagueHasStarted" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase w-full text-fg">Sezon {{ data.currentSeason }} startuje {{ formatPl(leagueStart) }}</div>
+          <div v-else-if="!leagueHasStarted" class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase w-full text-fg">Sezon {{ startingSeason }} startuje {{ formatPl(leagueStart) }}</div>
           <div v-else class="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface-2 px-4 py-3 text-xs font-extrabold uppercase w-full text-fg"><span class="text-lime">●</span> Aktywny Sezon {{ data.currentSeason }}</div>
 
           <div v-if="isEnrolled" class="inline-flex items-center justify-center gap-2 rounded-xl border border-lime/30 bg-lime/10 px-4 py-3 text-xs font-extrabold uppercase text-lime w-full">Zapisany na Sezon {{ targetSeason }}</div>

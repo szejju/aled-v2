@@ -36,7 +36,7 @@ export const getDivisionTable = onCall(async (request) => {
     const schedule = Array.isArray(rawSchedule) ? rawSchedule : Object.keys(rawSchedule).map(id => ({ id, ...rawSchedule[id] }));
     const penalties = Array.isArray(rawPenalties) ? rawPenalties : Object.keys(rawPenalties).map(id => ({ id, ...rawPenalties[id] }));
 
-    // 2. Do tabeli wchodzą tylko mecze zatwierdzone przez sędziego. Baraże odpadają wcześniej.
+    // 2. Do tabeli wchodzi wynik zapisany w meczu. Baraż i protokół u sędziego odpadają.
     const officialMatches = collectOfficialLeagueMatches(schedule);
     const allStats = StatsEngine.calculateAllStats(players, officialMatches);
 

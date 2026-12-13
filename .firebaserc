@@ -1,0 +1,29 @@
+{
+  "projects": {
+    "default": "ale-dart-dev",
+    "test": "ale-dart-dev",
+    "prod": "amatorska-liga-e-darta"
+  },
+  "targets": {
+    "ale-dart-dev": {
+      "database": {
+        "operational": [
+          "ale-dart-dev-default-rtdb"
+        ],
+        "archive": [
+          "ale-dart-dev-archive"
+        ]
+      }
+    },
+    "amatorska-liga-e-darta": {
+      "database": {
+        "operational": [
+          "amatorska-liga-e-darta-default-rtdb"
+        ],
+        "archive": [
+          "ale-dart-archive-rtdb"
+        ]
+      }
+    }
+  }
+}

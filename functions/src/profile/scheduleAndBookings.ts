@@ -3,7 +3,7 @@
 // Terminarz gracza i umawianie spotkań
 // ============================================================================
 
-import { onCall } from "firebase-functions/v2/https";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
 
 /**
@@ -57,6 +57,10 @@ export const getPlayerSchedule = onCall(
 export const bookMatch = onCall(
   { cors: true },
   async (request) => {
+    if (!request.auth?.uid) {
+      throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+    }
+
     const { matchKey, proposedDate, note } = request.data as {
       matchKey: string;
       proposedDate: number;

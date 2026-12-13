@@ -5,8 +5,9 @@
 // Kazda operacja weryfikuje uprawnienia admina przed zapisem.
 // ============================================================================
 
-import { HttpsError, onCall } from "firebase-functions/v2/https";
-import { adminAuth, db, SERVER_TIMESTAMP } from "../database/connection.js";
+import { HttpsError, onCall, type CallableRequest } from "firebase-functions/v2/https";
+import { db, SERVER_TIMESTAMP } from "../database/connection.js";
+import { assertAdmin } from "./auth.js";
 import { StatsEngine, type Player } from "../stats_engine/calculator.js";
 import { isDivisionZero } from "../league/divisionZero.js";
 import { collectOfficialLeagueMatches, isBarrageMatch } from "../league/table.js";
@@ -25,29 +26,10 @@ export { isBarrageMatch };
 /** Operacyjna RTDB (europe-west1). `db()` ustawia databaseURL przy pierwszym wywołaniu. */
 const getDb = () => db();
 
-const verifyAdmin = async (uid: string): Promise<boolean> => {
-  const userRecord = await adminAuth().getUser(uid);
-  const email = (userRecord.email || "").toLowerCase();
-  const snap = await getDb().ref("settings/adminEmails").once("value");
-  const raw = snap.val();
-  const entries = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === "object"
-      ? Object.values(raw as Record<string, unknown>)
-      : [];
-  const adminEmails = entries
-    .filter((entry): entry is string => typeof entry === "string")
-    .map((entry) => entry.toLowerCase());
-  return adminEmails.includes(email);
-};
-
 // ---- addPenalty ----------------------------------------------------------
 
 export const addPenalty = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+  const uid = await assertAdmin(request, "Brak uprawnien admina.");
 
   const { playerId, points, reason } = request.data;
   if (!playerId || points === undefined || !reason)
@@ -67,10 +49,7 @@ export const addPenalty = onCall(async (request) => {
 // ---- removePenalty -------------------------------------------------------
 
 export const removePenalty = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+  await assertAdmin(request, "Brak uprawnien admina.");
 
   const penaltyId = typeof request.data?.penaltyId === "string" ? request.data.penaltyId.trim() : "";
   if (!penaltyId || /[.#$\[\]\/]/.test(penaltyId))
@@ -119,10 +98,7 @@ function collectNotificationRecipients(data: { playerId?: unknown; playerIds?: u
 }
 
 export const sendPlayerNotification = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+  const uid = await assertAdmin(request, "Brak uprawnien admina.");
 
   const payload = (request.data ?? {}) as { playerId?: unknown; playerIds?: unknown; title?: unknown; message?: unknown };
   const title = typeof payload.title === "string" ? payload.title.trim() : "";
@@ -173,10 +149,7 @@ function fisherYatesShuffle<T>(arr: T[]): T[] {
 }
 
 export const generateSummerGroups = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+  await assertAdmin(request, "Brak uprawnien admina.");
 
   const { numberOfGroups } = request.data;
   if (!numberOfGroups || numberOfGroups < 1)
@@ -212,10 +185,7 @@ export const generateSummerGroups = onCall(async (request) => {
 // ---- replacePlayerWithHistory (podmiana z historia rund) -----------------
 
 export const replacePlayerWithHistory = onCall(async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  if (!(await verifyAdmin(uid)))
-    throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+  await assertAdmin(request, "Brak uprawnien admina.");
 
   const { oldPlayerId, newPlayerId, fromRound, walkoverScore } = request.data;
   if (!oldPlayerId || !newPlayerId || fromRound === undefined || walkoverScore === undefined)
@@ -301,21 +271,9 @@ export const replacePlayerWithHistory = onCall(async (request) => {
 const SUMMER_STATUSES = new Set(["open", "closed", "groups"]);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/**
- * Brama admina. Claim `admin` na zweryfikowanym ID tokenie
- * (`request.auth.token.admin`, dawniej `context.auth.token.admin`).
- * W tym projekcie claim nie jest nadawany, wiec ten sam warunek spelnia
- * lista `settings/adminEmails` uzywana przez pozostale funkcje admina.
- */
-async function requireAdmin(request: { auth?: { uid: string; token: object } | undefined }): Promise<void> {
-  const auth = request.auth;
-  if (!auth?.uid) {
-    throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-  }
-  const claim = (auth.token as { admin?: unknown }).admin;
-  if (claim === true) return;
-  if (await verifyAdmin(auth.uid)) return;
-  throw new HttpsError("permission-denied", "Brak uprawnien admina.");
+/** Claim `admin` albo e-mail na `settings/adminEmails`. */
+async function requireAdmin(request: CallableRequest): Promise<void> {
+  await assertAdmin(request, "Brak uprawnien admina.");
 }
 
 function socialField(value: unknown): string {

@@ -6,13 +6,16 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
 import { emptyPlayerAchievements } from "../league/achievementsCatalog.js";
+import { assertAdmin } from "./auth.js";
 
-/** Origin, z których wolno wołać rejestrację (dev lokalny + hosting ale-dart-dev). */
+/** Origin, z których wolno wołać rejestrację (dev, hosting testowy i domena produkcyjna). */
 const REGISTER_ORIGINS = [
   "http://localhost:3000",
   "http://127.0.0.1:3000",
   "https://ale-dart-dev.web.app",
   "https://ale-dart-dev.firebaseapp.com",
+  "https://ale-dart.pl",
+  "https://www.ale-dart.pl",
 ];
 
 interface NewPlayerProfile {
@@ -50,6 +53,8 @@ function safeAuthId(value: string | undefined): string | null {
 export const verifyPlayer = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
+
     const { playerId, verified } = request.data as {
       playerId: string;
       verified?: boolean;
@@ -74,6 +79,8 @@ export const verifyPlayer = onCall(
 export const mergeAccounts = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
+
     const { sourcePlayerId, targetPlayerId } = request.data as {
       sourcePlayerId: string;
       targetPlayerId: string;
@@ -119,7 +126,7 @@ export const mergeAccounts = onCall(
  */
 export const registerNewPlayer = onCall(
   {
-    region: "us-central1",
+    region: "europe-west1",
     cors: REGISTER_ORIGINS,
     invoker: "public",
   },
@@ -202,6 +209,8 @@ export const registerNewPlayer = onCall(
 export const approveWaitlistPlayer = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
+
     const { playerId } = request.data as { playerId: string };
 
     if (!playerId) {

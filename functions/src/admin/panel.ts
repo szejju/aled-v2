@@ -5,7 +5,7 @@
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db, SERVER_TIMESTAMP } from "../database/connection.js";
-import { verifyAdmin } from "./auth.js";
+import { assertAdmin } from "./auth.js";
 import { officialResult, settleMatchAchievements } from "../league/playerAchievements.js";
 import { clearDivisionZeroPair, DIVISION_ZERO_SCHEDULE, isDivisionZero } from "../league/divisionZero.js";
 import { settlePlayoffBracket } from "../league/playoff.js";
@@ -18,6 +18,8 @@ import { chosenWalkoverMargin, LEAGUE_WALKOVER_MARGINS, scoresForWinner } from "
 export const confirmMatchResult = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
+
     const { matchKey, homeScore, awayScore } = request.data as {
       matchKey: string;
       homeScore: number;
@@ -57,10 +59,7 @@ export const confirmMatchResult = onCall(
 export const awardWalkover = onCall(
   { cors: true },
   async (request) => {
-    const uid = request.auth?.uid;
-    if (!uid || !(await verifyAdmin(uid))) {
-      throw new HttpsError("permission-denied", "Brak uprawnień.");
-    }
+    await assertAdmin(request, "Brak uprawnień.");
 
     const { matchKey, walkoverPlayerId, walkoverScore, isDivisionZero: divisionZeroFlag } = request.data as {
       matchKey?: unknown;

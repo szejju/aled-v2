@@ -1325,11 +1325,18 @@ function envUrl(value: unknown): string {
   return typeof value === 'string' ? value.trim().replace(/\/+$/, '') : ''
 }
 
-/** Baza archiwum. Brak dedykowanego URL-a wraca do głównej bazy ligi. */
+/** Baza archiwum. W produkcji brak URL-a jest błędem, nie cichym odczytem bazy operacyjnej. */
 function archiveRestBase(): string {
-  const base = envUrl(import.meta.env.VITE_ARCHIVE_DB_URL) || envUrl(import.meta.env.VITE_FIREBASE_DATABASE_URL)
-  if (!base) throw new Error('Brak adresu bazy archiwum.')
-  return base
+  const archive = envUrl(import.meta.env.VITE_ARCHIVE_DB_URL)
+  if (archive) return archive
+  if (import.meta.env.PROD) {
+    throw new Error(
+      'Brak VITE_ARCHIVE_DB_URL. Produkcyjny build nie czyta archiwum z bazy operacyjnej.',
+    )
+  }
+  const operational = envUrl(import.meta.env.VITE_FIREBASE_DATABASE_URL)
+  if (!operational) throw new Error('Brak adresu bazy archiwum.')
+  return operational
 }
 
 async function archiveGet(path: string): Promise<unknown> {

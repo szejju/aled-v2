@@ -5,6 +5,7 @@
 
 import { onCall } from "firebase-functions/v2/https";
 import { db } from "../database/connection.js";
+import { assertAdmin } from "./auth.js";
 
 /**
  * Tworzy nowy news w węźle `news/{newsId}`.
@@ -12,6 +13,7 @@ import { db } from "../database/connection.js";
 export const createNews = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { title, content, authorId } = request.data as {
       title: string;
       content: string;
@@ -42,6 +44,7 @@ export const createNews = onCall(
 export const toggleNewsVisibility = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { newsId, published } = request.data as {
       newsId: string;
       published: boolean;
@@ -64,6 +67,7 @@ export const toggleNewsVisibility = onCall(
 export const createPoll = onCall(
   { cors: true },
   async (request) => {
+    await assertAdmin(request);
     const { question, options } = request.data as {
       question: string;
       options: string[];

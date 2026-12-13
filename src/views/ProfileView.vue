@@ -375,7 +375,7 @@ const cupMatches = ref<CupMatchEntry[]>([])
 const cupEnrollment = ref<CupEnrollmentData | null>(null)
 const cupStatus = ref('')
 const leagueStartDate = ref<string | null>(null)
-const scheduleDates = ref({ signupStart: '', signupEnd: '', leagueStart: '' })
+const scheduleDates = ref({ signupStart: '', signupEnd: '', leagueStart: '', leagueSeason: 0 })
 
 function readIsoDate(value: unknown): string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : ''
@@ -400,10 +400,12 @@ async function fetchScheduleDates() {
     ])
     const raw = schedSnap.val() ?? {}
     const leagueStart = readLeagueStart(raw.leagueStart) || readLeagueStart(legacySnap.val()) || readLeagueStart(startSnap.val())
+    const stampedSeason = Number(raw.enrolledSeason)
     scheduleDates.value = {
       signupStart: readIsoDate(raw.signupStart),
       signupEnd: readIsoDate(raw.signupEnd),
       leagueStart: leagueStart.slice(0, 10),
+      leagueSeason: Number.isInteger(stampedSeason) && stampedSeason > 0 ? stampedSeason : 0,
     }
     leagueStartDate.value = leagueStart || null
   } catch (e) {
@@ -939,6 +941,7 @@ async function handleDecision(data: {
           :is-waiting-room="isWaitingRoom"
           :loading="playerLoading"
           :league-start="scheduleDates.leagueStart"
+          :league-season="scheduleDates.leagueSeason"
           :signup-start="scheduleDates.signupStart"
           :signup-end="scheduleDates.signupEnd"
           :cup-enrolled="cupEnrollment?.isEnrolled ?? false"

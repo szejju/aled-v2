@@ -8,7 +8,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { Database } from "firebase-admin/database";
 import { archiveDatabase, db } from "../database/connection.js";
 import { buildFrozenArchiveTables } from "../league/archiveTables.js";
-import { verifyAdmin } from "./auth.js";
+import { assertAdmin } from "./auth.js";
 
 interface BackfillRequest {
   seasonKey?: unknown;
@@ -68,10 +68,7 @@ function resolveArchiveDb(): { database: Database; source: "archive" | "operatio
 export const backfillArchiveTables = onCall(
   { cors: true, timeoutSeconds: 300, memory: "512MiB" },
   async (request) => {
-    const uid = request.auth?.uid;
-    if (!uid || !(await verifyAdmin(uid))) {
-      throw new HttpsError("permission-denied", "Brak uprawnień.");
-    }
+    await assertAdmin(request, "Brak uprawnień.");
 
     const data = asRecord(request.data) as BackfillRequest | null;
     const requested = seasonKeyOf(data?.seasonKey ?? data?.season);

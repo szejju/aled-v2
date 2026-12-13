@@ -6,7 +6,7 @@
 
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import type { DataSnapshot, Database } from "firebase-admin/database";
-import { verifyAdmin } from "../admin/auth.js";
+import { assertAdmin } from "../admin/auth.js";
 import { db, SERVER_TIMESTAMP } from "../database/connection.js";
 import { checkoutProblem, parseAverage, shortLegMinimum } from "../matches/protocolRules.js";
 import { plausibleLocalTimestamp } from "../league/roundWindow.js";
@@ -673,11 +673,7 @@ function wholeStats(raw: unknown, legsWon: number, who: string): SummerSideStats
 export const approveSummerMatchResult = onCall(
   { cors: true },
   async (request): Promise<{ success: true; message: string }> => {
-    const uid = request.auth?.uid;
-    if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-    if (!(await verifyAdmin(uid))) {
-      throw new HttpsError("permission-denied", "Brak uprawnień admina.");
-    }
+    const uid = await assertAdmin(request);
 
     const data = asRecord(request.data);
     const matchId = summerMatchKey(data?.matchId);
@@ -756,11 +752,7 @@ export const approveSummerMatchResult = onCall(
 export const rejectSummerMatchResult = onCall(
   { cors: true },
   async (request): Promise<{ success: true; message: string }> => {
-    const uid = request.auth?.uid;
-    if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-    if (!(await verifyAdmin(uid))) {
-      throw new HttpsError("permission-denied", "Brak uprawnień admina.");
-    }
+    await assertAdmin(request);
     const matchId = summerMatchKey(asRecord(request.data)?.matchId);
     if (!matchId) {
       throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator meczu Ligi Lato.");
@@ -802,11 +794,7 @@ type SummerAdminAction = "result" | "walkover" | "double-walkover";
 export const adminSaveSummerProtocol = onCall(
   { cors: true },
   async (request): Promise<{ success: true; message: string }> => {
-    const uid = request.auth?.uid;
-    if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
-    if (!(await verifyAdmin(uid))) {
-      throw new HttpsError("permission-denied", "Brak uprawnień admina.");
-    }
+    const uid = await assertAdmin(request);
 
     const data = asRecord(request.data);
     const matchId = summerMatchKey(data?.matchId);

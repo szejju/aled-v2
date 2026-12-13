@@ -2,7 +2,11 @@
 // index.ts – Główny punkt wejścia Cloud Functions
 // Eksportuje wszystkie endpointy z modułów:
 //   admin, views, profile, modals
+// bootstrap musi być pierwszym importem: ustawia region europe-west1
+// zanim którykolwiek moduł wywoła onCall / onRequest.
 // ============================================================================
+
+import "./bootstrap.js";
 
 // ─── Admin ───────────────────────────────────────────────────────────────────
 export {
@@ -13,6 +17,7 @@ export {
   verifyPlayer,
   mergeAccounts,
   registerNewPlayer,
+  approveWaitlistPlayer,
   // settings.ts
   updateDivisionSettings,
   updateLeagueSettings,
