@@ -1160,6 +1160,12 @@ export const generatePlayoffsAdmin = makeCallable<
   { success: boolean; message: string }
 >('generatePlayoffsAdmin')
 
+/** Admin usuwa jeden błędnie wygenerowany mecz barażowy. Mecz ligowy zostaje. */
+export const deletePlayoffMatchAdmin = makeCallable<
+  { matchId: string },
+  { success: boolean; message: string }
+>('deletePlayoffMatchAdmin')
+
 // ─── updateRules (Edycja Regulaminu) ───────────────────────────────────────
 
 export interface UpdateRulesPayload {

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
  * AdminLiga – Tab 3: Zarzadzanie Sezonem Ligi.
- * Sekcje: Struktura Ligi, Przydzial Graczy, Licznik zapisanych, Generator Terminarza, Generator Barazy.
+ * Sekcje: Struktura Ligi, Przydzial Graczy, Licznik zapisanych, Generator Terminarza, Generator Barazy, lista barazy.
  */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { get, ref as dbRef } from 'firebase/database'
 import { getDatabaseClient } from '@/services/firebase'
 import { apiGenerateLeagueSchedule, deleteLeagueLevel, generatePlayoffsAdmin, loadGroupDrawDrafts, massAssignPlayers, saveGroupDrawDraft, saveLeagueLevel, saveNextSeasonGroupDraw } from '@/services/api'
+import AdminPlayoffList from './AdminPlayoffList.vue'
 import AdminSectionCard from './shared/AdminSectionCard.vue'
 import GroupDrawModal from './GroupDrawModal.vue'
 import LeagueStructureMap from './LeagueStructureMap.vue'
@@ -869,6 +870,14 @@ onMounted(() => {
     </div>
     <p v-if="pofMsg" :class="['text-sm font-bold mt-4',pofMsg.includes('Blad')?'text-red-400':'text-lime']">{{ pofMsg }}</p>
   </AdminSectionCard>
+
+  <div class="xl:col-span-2">
+    <AdminPlayoffList
+      :schedule="leagueSchedule.data.value"
+      :ready="leagueSchedule.ready.value"
+      :error="leagueSchedule.error.value"
+    />
+  </div>
 
 </div>
 

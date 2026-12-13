@@ -65,6 +65,7 @@ export {
   manageAdminEmails,
   linkAdminProfile,
   generatePlayoffsAdmin,
+  deletePlayoffMatchAdmin,
   manageSummerLeagueSettings,
   generateSummerSchedule,
   removeSummerLeaguePlayer,

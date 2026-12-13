@@ -2,7 +2,7 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db } from '../database/connection.js';
 import { isDivisionZero } from '../league/divisionZero.js';
-import { PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffRoundTitle, playoffStage } from '../league/playoff.js';
+import { isPlayoffRecord, PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffRoundTitle, playoffStage } from '../league/playoff.js';
 import { playerDirectory } from '../players/publicName.js';
 import { isSingleWalkover, listedScore } from '../league/walkover.js';
 
@@ -31,9 +31,16 @@ export const getSchedule = onCall(async (request) => {
       : Object.keys(rawSchedule).map(id => ({ id, ...rawSchedule[id] }));
 
     const cleanTargetDiv = division.replace(/DYWIZJA/gi, '').trim().toUpperCase();
+    // „BARAŻ” zwraca wszystkie pary. „BARAŻ O 1 DYWIZJĘ” zostaje przy tym celu.
+    // Samo „1” nie może łapać barażu, bo nazwa „BARAŻ O 1 DYWIZJĘ” zawiera cyfrę.
+    const barrageQuery = /BARA[ŻZ]/i.test(String(division));
+    const allBarrages = /^BARA[ŻZ]E?$/i.test(cleanTargetDiv);
 
     // 2. Filtrujemy mecze dla wybranej dywizji / grupy / baraży
     const divMatches = matches.filter(m => {
+      const playoff = isPlayoffRecord(m);
+      if (allBarrages) return playoff;
+      if (barrageQuery !== playoff) return false;
       const mDiv = m.div ? m.div.replace(/DYWIZJA/gi, '').trim().toUpperCase() : '';
       const divMatch = mDiv === cleanTargetDiv || (m.div && m.div.toUpperCase().includes(cleanTargetDiv));
       const groupMatch = !group || (m.group || '').toUpperCase() === group.toUpperCase();

@@ -179,7 +179,7 @@ const isZeroMode = computed(() => selectedMainDiv.value === 'D0')
 
 /** Mecz zapisany przez generator baraży (`div: BARAŻ O …`, `isPlayoff`). */
 function isBarrageMatch(match: ScheduleMatch): boolean {
-  return match.isPlayoff === true || /BARAŻ/i.test(String(match.div ?? ''))
+  return match.isPlayoff === true || /BARA[ŻZ]/i.test(String(match.div ?? ''))
 }
 
 /** Cele barażowe odkryte ze zwróconych przez API meczów (np. "BARAŻ O 1 DYWIZJĘ"). */
@@ -279,9 +279,19 @@ function coalescePlayoffRounds(blocks: ScheduleRound[]): ScheduleRound[] {
   return [...buckets.values()]
 }
 
+/** Kolejki ligowe bez par barażowych. Nazwa „o 1 dywizję” nie może wejść do Dywizji 1. */
+function leagueRounds(blocks: ScheduleRound[]): ScheduleRound[] {
+  return blocks
+    .map((round) => ({
+      ...round,
+      matches: round.matches.filter((match) => !isBarrageMatch(match)),
+    }))
+    .filter((round) => round.matches.length > 0)
+}
+
 /** Widoczne kolejki – liga z API albo wyłącznie pary barażowe. */
 const visibleRounds = computed<ScheduleRound[]>(() => {
-  if (!isBarrageMode.value) return rounds.value
+  if (!isBarrageMode.value) return leagueRounds(rounds.value)
   const blocks = !selectedGroup.value
     ? allBarrageRounds.value
     : allBarrageRounds.value

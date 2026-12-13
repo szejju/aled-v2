@@ -20,7 +20,7 @@ import { DIVISION_ZERO_PAIRS, DIVISION_ZERO_SCHEDULE, clearDivisionZeroPair, div
 import { nextSeasonDivByPlayer } from "../league/groupDrawStore.js";
 import { parseAverage } from "../matches/protocolRules.js";
 import { buildDivisionZeroTable } from "../division0/table.js";
-import { PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffStage, settlePlayoffBracket } from "../league/playoff.js";
+import { isPlayoffRecord, PLAYOFF_FINAL, PLAYOFF_SEMIFINAL, playoffStage, settlePlayoffBracket } from "../league/playoff.js";
 import { chosenWalkoverMargin, CUP_WALKOVER_SETS, scoresForWinner } from "../league/walkover.js";
 import { buildSummerStandings } from "../summer_league/actions.js";
 import { summerMatchKey } from "../summer_league/scoreRules.js";
@@ -1790,6 +1790,35 @@ export const generatePlayoffsAdmin = onCall(async (request) => {
 
   await database.ref().update(updates);
   return { success: true, message: `Baraże o ${targetText.toUpperCase()} wygenerowane.` };
+});
+
+// ---- deletePlayoffMatchAdmin (usunięcie błędnie wygenerowanego barażu) ------
+
+const PLAYOFF_MATCH_KEY = /^[A-Za-z0-9_-]{1,128}$/;
+
+export const deletePlayoffMatchAdmin = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Brak autoryzacji.");
+  if (!(await verifyAdmin(uid, request.auth?.token)))
+    throw new HttpsError("permission-denied", "Brak uprawnień.");
+
+  const matchId = typeof request.data?.matchId === "string" ? request.data.matchId.trim() : "";
+  if (!PLAYOFF_MATCH_KEY.test(matchId)) {
+    throw new HttpsError("invalid-argument", "Nieprawidłowy identyfikator meczu.");
+  }
+
+  const database = db();
+  const snap = await database.ref(`schedule/${matchId}`).once("value");
+  const row = snap.val();
+  if (!row || typeof row !== "object" || Array.isArray(row)) {
+    throw new HttpsError("not-found", "Nie ma takiego meczu.");
+  }
+  if (!isPlayoffRecord(row as { isPlayoff?: unknown; div?: unknown })) {
+    throw new HttpsError("failed-precondition", "Usunąć można tylko mecz barażowy.");
+  }
+
+  await database.ref().update({ [`schedule/${matchId}`]: null });
+  return { success: true, message: "Mecz barażowy usunięty." };
 });
 
 // ---- manageSummerLeagueSettings (ustawienia Ligi Lato) ----------------------
