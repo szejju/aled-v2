@@ -1383,6 +1383,19 @@ export async function fetchArchiveSeason(season: number): Promise<unknown> {
   return archiveGet(`/archive/season_${season}.json`)
 }
 
+/** Terminarz i puchar sezonu archiwum — bez tabel, gabloty i pełnego payloadu. */
+export async function fetchArchiveSeasonMatches(season: number): Promise<{
+  schedule: unknown
+  cup: unknown
+}> {
+  if (!Number.isInteger(season) || season <= 0) throw new Error('Niepoprawny numer sezonu.')
+  const [schedule, cup] = await Promise.all([
+    archiveGet(`/archive/season_${season}/schedule.json`),
+    archiveGet(`/archive/season_${season}/cup.json`),
+  ])
+  return { schedule, cup }
+}
+
 // ─── getSocialStats (Statystyki Social Media) ─────────────────────────────────
 
 export interface SocialStats {

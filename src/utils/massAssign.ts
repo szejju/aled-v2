@@ -101,20 +101,20 @@ export function matchesMassSource(
   source: string,
   enrolled: boolean,
 ): boolean {
+  // D0 wchodzi tylko do listy zapisanych na kolejny sezon — nie do „Wszyscy” / poziomów ligi.
+  if (source === SOURCE_ENROLLED) return enrolled
   if (isDivisionZero(div)) return false
   if (source === SOURCE_ALL) return true
   if (source === SOURCE_WAITING) return isWaitingRoomDivision(div)
-  if (source === SOURCE_ENROLLED) return enrolled
   const level = /^Dywizja (\d+)$/.exec(source)?.[1]
   if (level) return divisionLevel(div) === level
   return false
 }
 
 export function matchesCurrentDivision(div: string | undefined | null, filter: string): boolean {
-  if (isDivisionZero(div)) return false
   if (!filter) return true
   if (filter === FILTER_WAITING) return isWaitingRoomDivision(div)
-  return canonicalDivisionId(div) === filter
+  return canonicalDivisionId(div) === canonicalDivisionId(filter)
 }
 
 /** Identyfikatory graczy zapisanych na podany sezon. Klucz węzła i pole `playerId`. */

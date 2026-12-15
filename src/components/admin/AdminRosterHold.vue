@@ -3,10 +3,12 @@
  * AdminRosterHold – rezerwa profili zdjętych z kadry.
  * Przywrócenie idzie przez restoreHeldPlayer. Mecze i walkowery zostają.
  */
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AdminSectionCard from './shared/AdminSectionCard.vue'
 import { eraseHeldPlayer, restoreHeldPlayer } from '@/services/api'
 import type { HeldPlayer } from '@/composables/usePlayerDirectory'
+import { useRtdbValue } from '@/composables/useRtdbValue'
+import { enrolledPlayerIds } from '@/utils/massAssign'
 import { errorText } from '@/utils/errorText'
 
 const props = defineProps<{
@@ -25,6 +27,18 @@ const notice = ref('')
 const noticeOk = ref(true)
 const dialogMessage = ref('')
 
+const currentSeason = useRtdbValue(
+  'settings/currentSeason',
+  (snapshot) => {
+    const parsed = Number(snapshot.val())
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 0
+  },
+  0,
+)
+const enrollments = useRtdbValue('enrollments', (snapshot) => snapshot.val(), null as unknown)
+const nextSeason = computed(() => (currentSeason.data.value > 0 ? currentSeason.data.value + 1 : 0))
+const enrolledIds = computed(() => enrolledPlayerIds(enrollments.data.value, nextSeason.value))
+
 const rows = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('pl')
   if (!query) return props.players
@@ -34,8 +48,17 @@ const rows = computed(() => {
   })
 })
 
+onMounted(() => {
+  currentSeason.start()
+  enrollments.start()
+})
+
 function uidOf(player: HeldPlayer): string {
   return player.uid || player.id
+}
+
+function enrolledForNext(player: HeldPlayer): boolean {
+  return enrolledIds.value.has(player.id)
 }
 
 function label(player: HeldPlayer | null): string {
@@ -165,6 +188,7 @@ const confirmLabel = computed(() => {
             <th class="px-2 py-2 text-left">Mail</th>
             <th class="px-2 py-2 text-left">Status</th>
             <th class="px-2 py-2 text-left">Dywizja</th>
+            <th class="px-2 py-2 text-left">Nast. sezon</th>
             <th class="px-2 py-2 text-right">Akcje</th>
           </tr>
         </thead>
@@ -181,6 +205,12 @@ const confirmLabel = computed(() => {
             <td class="px-2 py-2 text-muted">{{ player.erased ? '—' : (player.email || '—') }}</td>
             <td class="px-2 py-2" :class="player.erased ? 'text-muted' : 'text-amber-300'">{{ reasonLabel(player) }}</td>
             <td class="px-2 py-2 text-muted">{{ divisionLabel(player) }}</td>
+            <td
+              class="px-2 py-2 font-extrabold uppercase tracking-wide"
+              :class="enrolledForNext(player) ? 'text-lime' : 'text-muted'"
+            >
+              {{ enrolledForNext(player) ? 'Tak' : 'Nie' }}
+            </td>
             <td class="px-2 py-2 text-right">
               <div v-if="player.erased" class="text-[9px] font-extrabold uppercase tracking-wide text-muted">Wymazany</div>
               <div v-else class="flex justify-end gap-1">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { get, ref as dbRef } from 'firebase/database'
+import { fetchArchiveSeasonMatches, listArchiveSeasons } from '@/services/api'
 import { getDatabaseClient } from '@/services/firebase'
 import { officialLeagueStats } from '@/utils/leagueDpi'
 
@@ -155,9 +156,46 @@ function person(name: string) {
   return { last, first, initials: `${last.charAt(0)}${first.charAt(0)}`.toUpperCase() }
 }
 
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
 function asRecord(value: unknown): Record<string, RawMatch> {
   if (!value || typeof value !== 'object') return {}
   return value as Record<string, RawMatch>
+}
+
+function isMatchRow(value: unknown): value is RawMatch {
+  const row = asObject(value)
+  if (!row) return false
+  return 'p1Id' in row || 'p2Id' in row || 'p1Name' in row || 'score1' in row || 'isPlayed' in row
+}
+
+/** Płaski mapa meczów albo drzewo pucharu (`schedule` + `bracket`). */
+function flattenMatches(value: unknown): Record<string, RawMatch> {
+  if (Array.isArray(value)) {
+    const bag: Record<string, RawMatch> = {}
+    value.forEach((item, index) => {
+      if (!isMatchRow(item)) return
+      const row = asObject(item)
+      const explicit = row && typeof row.id === 'string' ? row.id.trim() : ''
+      bag[explicit || String(index)] = item
+    })
+    return bag
+  }
+  const root = asObject(value)
+  if (!root) return {}
+  const isCupTree =
+    'schedule' in root || 'bracket' in root || 'groups' in root || 'settings' in root || 'participants' in root
+  if (isCupTree) {
+    return { ...flattenMatches(root.schedule), ...flattenMatches(root.bracket) }
+  }
+  const bag: Record<string, RawMatch> = {}
+  for (const [id, raw] of Object.entries(root)) {
+    if (isMatchRow(raw)) bag[id] = raw
+  }
+  return bag
 }
 
 function hasResult(match: RawMatch): boolean {
@@ -285,7 +323,12 @@ async function loadComparison() {
       p2Stats.value = finalize(p2Acc, p2Id)
 
       const history: { sort: number; meeting: Meeting }[] = []
-      const collect = (source: Record<string, RawMatch>, fallbackLabel: string, prefix: string) => {
+      const collect = (
+        source: Record<string, RawMatch>,
+        fallbackLabel: string,
+        prefix: string,
+        seasonLabel = '',
+      ) => {
         for (const [id, entry] of Object.entries(source)) {
           if (!hasResult(entry)) continue
           const homeSide = sideOf(entry, p1Id, props.match.home)
@@ -293,7 +336,8 @@ async function loadComparison() {
           if (!homeSide || !awaySide || homeSide === awaySide) continue
           const score1 = homeSide === 'p1' ? entry.score1! : entry.score2!
           const score2 = homeSide === 'p1' ? entry.score2! : entry.score1!
-          const label = entry.div || (entry.group ? `Puchar · ${entry.group}` : fallbackLabel)
+          const base = entry.div || (entry.group ? `Puchar · ${entry.group}` : fallbackLabel)
+          const label = seasonLabel ? `${seasonLabel} · ${base}` : base
           const roundText = entry.round == null || entry.round === ''
             ? ''
             : /^\d+$/.test(String(entry.round))
@@ -312,7 +356,32 @@ async function loadComparison() {
         }
       }
       collect(schedule, 'Liga', 'liga')
-      collect(cup, 'Puchar Ligi', 'puchar')
+      collect(flattenMatches(cup), 'Puchar Ligi', 'puchar')
+
+      try {
+        const seasons = await listArchiveSeasons()
+        if (ticket !== loadTicket) return
+        const archived = await Promise.allSettled(
+          seasons.map(async (season) => {
+            const node = await fetchArchiveSeasonMatches(season)
+            return { season, ...node }
+          }),
+        )
+        if (ticket !== loadTicket) return
+        for (const result of archived) {
+          if (result.status !== 'fulfilled') {
+            console.warn('[MatchCompareModal] Pominięto sezon archiwum:', result.reason)
+            continue
+          }
+          const { season, schedule: archivedSchedule, cup: archivedCup } = result.value
+          const seasonLabel = `Sezon ${season}`
+          collect(flattenMatches(archivedSchedule), 'Liga', `arch-liga-${season}`, seasonLabel)
+          collect(flattenMatches(archivedCup), 'Puchar Ligi', `arch-puchar-${season}`, seasonLabel)
+        }
+      } catch (archiveErr) {
+        console.warn('[MatchCompareModal] Archiwum niedostępne dla bilansu H2H:', archiveErr)
+      }
+
       history.sort((a, b) => b.sort - a.sort)
       if (ticket !== loadTicket) return
       meetings.value = history.map((item) => item.meeting)
